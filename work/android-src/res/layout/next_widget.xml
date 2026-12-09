@@ -1,0 +1,20 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="14dp" android:paddingVertical="10dp" android:background="@drawable/widget_bg">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+<TextView android:id="@+id/widget_brand" android:layout_width="wrap_content" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textColor="#C67248" android:textSize="12sp" android:textStyle="bold" android:text="◷ 顺时"/>
+<TextView android:id="@+id/widget_weather" android:layout_width="0dp" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textColor="#6B6158" android:textSize="10sp" android:layout_weight="1" android:paddingStart="6dp"/>
+<TextView android:id="@+id/widget_state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textColor="#6B5A47" android:textSize="10sp" android:paddingHorizontal="8dp" android:paddingVertical="2dp" android:background="@drawable/widget_warm"/>
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="vertical">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+<TextView android:id="@+id/widget_title" android:layout_width="0dp" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textColor="#26201C" android:textSize="16sp" android:layout_weight="1" android:textStyle="bold" android:text="此刻留白，好好歇一会儿"/>
+<TextView android:id="@+id/widget_urgent" android:layout_width="wrap_content" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textColor="#C84B31" android:textSize="10sp" android:paddingHorizontal="8dp" android:paddingVertical="2dp" android:text="临近截止" android:visibility="gone" android:background="@drawable/widget_red"/>
+</LinearLayout>
+<TextView android:id="@+id/widget_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textColor="#6B6158" android:textSize="11sp" />
+<ProgressBar android:id="@+id/widget_progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="3dp" android:progressTint="#C67248" android:progressBackgroundTint="#EADFD0" android:visibility="gone"/>
+</LinearLayout>
+<TextView android:id="@+id/widget_note" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textColor="#6B5A47" android:textSize="11sp" android:background="@drawable/widget_warm" android:paddingVertical="4dp" android:paddingHorizontal="8dp"/>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+<TextView android:id="@+id/widget_count" android:layout_width="0dp" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textColor="#6B6158" android:textSize="11sp" android:layout_weight="1"/>
+<TextView android:id="@+id/widget_done" android:layout_width="wrap_content" android:layout_height="wrap_content" android:singleLine="true" android:ellipsize="end" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" android:paddingHorizontal="14dp" android:paddingVertical="5dp" android:layout_marginTop="4dp" android:background="@drawable/button_bg" android:text="打开顺时"/>
+</LinearLayout>
+</LinearLayout>

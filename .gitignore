@@ -1,0 +1,22 @@
+# Android SDK downloaded by work/bootstrap_android.py
+/work/toolchain/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# host-side test build output (see README)
+/work/native-test-classes/
+/work/compatible-test-classes/
+/work/test-libs/
+
+# disposable APK build directories
+.shunshi-build-*/
+
+# local signing material: never commit private keys
+/work/signing/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
