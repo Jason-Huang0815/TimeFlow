@@ -69,7 +69,35 @@ public class CompetitionTest {
         }
         System.out.println("PASS AI duplicate detection, atomic refusal, add time and explicit new task");
     }
+    private static void releaseFour() throws Exception {
+        long now=Instant.parse("2026-12-03T06:00:00Z").toEpochMilli();
+        JSONObject state=agenda(new JSONArray()
+            .put(scheduled("a","阅读","fixed",now,30).put("location","甲楼B座312"))
+            .put(scheduled("b","习题","flex",now+3600000,30).put("location","乙楼 201")));
+        CampusRules.grow(state);
+        JSONObject graph=state.getJSONObject("campus_graph");
+        String from=CampusRules.id("甲楼B座"),to=CampusRules.id("乙楼");
+        CampusRules.saveRoute(graph,from,to,"ebike","bike",12,900);
+        LocationRules.bind(state,"甲楼B座","丙楼B座");
+        state=StateV2.migrate(TaskArchive.compactJson(state));
+        graph=state.getJSONObject("campus_graph");
+        String renamed=CampusRules.id("丙楼B座");
+        check("丙楼B座 312".equals(state.getJSONArray("tasks").getJSONObject(0).getString("location")),"room preserved");
+        check(CampusRules.routeRecord(graph,renamed,to).getInt("ebike_min")==12 &&
+            CampusRules.routeRecord(graph,to,renamed).getInt("ebike_m")==900,"both routes preserved after rename and reload");
+        java.util.List<TaskRules.Task> upcoming=StateV2.tasks(state);
+        CampusRules.reminderTravel(state,upcoming,now,ZoneId.of("UTC"));
+        check(upcoming.get(1).remindAt()==now+43*60000L,"dry weather reminder includes 12-minute route plus 5");
+        check(state.getJSONArray("tasks").getJSONObject(1).optInt("commute_min")==0,"derived travel never overwrites explicit lead");
+        for(String text:new String[]{"精力调到6分","切换到考试周","设07:25闹钟"}){
+            JSONArray effects=ActionExecutor.apply(state,AiSkillRouter.localSuggestion(text).getJSONArray("actions"),now,ZoneId.of("UTC"));
+            if(text.startsWith("设"))check(effects.getJSONObject(0).getInt("minute")==25,"local alarm");
+        }
+        check(state.getJSONObject("meta").getInt("energy")==6&&"exam".equals(state.getJSONObject("meta").getString("mode")),"local commands");
+        check(AiSkillRouter.localSuggestion("精力调到6分然后安排作业")==null&&AiSkillRouter.localSuggestion("设25:10闹钟")==null,"ambiguous command falls through");
+    }
     public static void main(String[] args) throws Exception {
+        releaseFour();
         rescheduleOpenCourse();
         solveChatSchedules();
         inferWaterForChat();

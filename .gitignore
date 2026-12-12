@@ -20,3 +20,23 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# IDE settings and file exports
+.idea/
+*.iml
+.vscode/
+*.code-workspace
+/work/downloads/
+/outputs/
+/APK/
+seed_backup.json
+seed_state.json
+*.p12
+*.jks
+*.keystore
+credentials.json
+.env
+.env.*
+*.log
+*排障*.json
+*诊断*.json

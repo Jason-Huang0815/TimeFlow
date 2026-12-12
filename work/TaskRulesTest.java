@@ -114,7 +114,7 @@ public class TaskRulesTest {
         for (int hour : new int[]{22,8,20,21}) {
             StateV2.recordConsent(migrated,hour!=8,java.time.LocalDate.of(2026,12,1).atTime(hour,0).atZone(zone).toInstant().toEpochMilli(),zone);
         }
-        check("21:00–21:30".equals(migrated.getJSONObject("capsules").getString("auto_window"))
-            &&migrated.getJSONObject("capsules").getJSONArray("consent_logs").length()==4,"Median uses three accepted local minutes and records decline");
+        check(migrated.getJSONObject("capsules").isNull("auto_window")
+            &&migrated.getJSONObject("capsules").getJSONArray("consent_logs").length()==4,"Consent is recorded without scheduling background refresh");
     }
 }

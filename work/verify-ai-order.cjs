@@ -79,6 +79,15 @@ assert.equal(C.matchingTodo([{...candidate,kind:'fixed'},{...candidate,done:true
 vm.runInContext(html.match(/<script id="weekly-insights-core">([\s\S]*?)<\/script>/)[1],context);
 const W=context.WeeklyInsights;
 const report=state=>W.buildWeeklyInsights(W.stateSnapshot(state,date));
+const boundary={...tctx,earliest:450,hard:[{id:'class',s:540,e:600}],water:[],quote:()=>8};
+assert.match(T.checkPlacement(boundary,600,{id:'lab',dur:20},[]).reason,/8 分钟，最早 10:08/);
+assert(T.checkPlacement(boundary,608,{id:'lab',dur:20},[]).ok);
+const cleared=report({weekly_archive:{week:'2026-11-30',counts:{4:1},recent:[{budget:60,actual:55,at:date,title:'OS 作业'}]},
+  tasks:[task('rest',{done:true,protected_from:date-30*M,protected_until:date})]});
+assert.equal(cleared.metrics.done,1);assert.equal(cleared.days[4].count,1);assert.equal(cleared.comparisons[0].actual,55);
+assert.equal(cleared.split.find(x=>x.key==='protected').min,30);assert(cleared.split.find(x=>x.key==='free').min>0);
+assert.equal(C.matchingTodo([task('a',{title:'计组作业 1'})],{kind:'flex',title:'计组作业 2'}),null);
+assert.equal(C.matchingTodo([task('a',{title:'OS 作业'})],{kind:'flex',title:'操作系统作业'})?.id,'a');
 const empty=report({});
 assert(empty.ml.cold&&empty.energy.prior&&empty.metrics.done===0&&empty.days.length===7&&empty.energy.pts.length===17);
 const classStart=new Date(2026,11,4,10).getTime(), finish=classStart+20*M;

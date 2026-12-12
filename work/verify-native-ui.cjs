@@ -228,8 +228,17 @@ async function verify() {
     heroScene(11,56).greet==='中午好'&&heroScene(13,59).greet==='中午好'&&heroScene(14).greet==='午后好'`),'Noon greeting boundaries');
   assert(await run(`$('#t0').textContent.includes('☂ 带伞')&&$('#t0').textContent.includes('备忘清单')&&$('#t2 .campus-map .missing')===null&&!$('#t2 .campus-map').textContent.includes('步10m/骑5m')`));
   assert(await run(`!$('[data-morning]')&&!$('#tk')&&!$('#t3').textContent.includes('多巴胺商店')&&$('#nav [data-i="3"]').textContent.includes('胶囊与设置')`));
+  await run(`click('[data-i="2"]');true`);
+  assert(await run(`!$('#pane-todos').hidden&&$('#pane-week').hidden&&$('#pane-routes').hidden&&!$('#pane-todos .wk,#pane-todos .campus-map,#pane-todos #fixedSchedule')`));
+  await run(`click('[data-section="routes"]');click('[data-i="0"]');click('[data-i="2"]');true`);
+  assert(await run(`!$('#pane-routes').hidden&&$('#pane-routes .campus-map')&&!$('#chainList').open&&!$('#personalTerms').open&&$('#pane-todos').hidden`));
+  await run(`click('[data-section="week"]');true`);
+  assert(await run(`!$('#pane-week').hidden&&$('#pane-week #fixedSchedule')&&!$('#otherDates').open&&$('#pane-routes').hidden`));
+  await run(`click('[data-i="3"]');true`);
+  assert(await run(`!$('#pane-reading').hidden&&$('#pane-tools').hidden&&!$('#widgetPreview').open&&!$('#advancedTools').open&&!$('#butlerMemory').open`));
+  console.log('PASS separate memo, weekly schedule, route, reading and settings panels, selection memory and default folds');
   assert(await run(`!$('header [data-scene-mode]')&&!!$('header #en')&&!!$('header .brand')&&!$('#sceneModes').open`));
-  await run(`click('[data-i="3"]');click('#sceneModes summary');click('[data-scene-mode="exam"]');
+  await run(`click('[data-i="3"]');click('[data-section="tools"]');click('#sceneModes summary');click('[data-scene-mode="exam"]');
     click('[data-i="0"]');saved.tasks[0].done=true;nativeStateChanged();true`);
   assert(await run(`saved.meta.mode==='exam'&&!$('.next')`),'Native save and widget completion sync');
   await run(`click('[data-new]');$('#taskForm').elements.title.value='准备作业';click('[data-du="30"]');
@@ -243,11 +252,11 @@ async function verify() {
   assert(await run(`saved.tasks.some(t=>t.title==='准备作业'&&t.kind==='flex'&&t.deadline===Date.parse('2026-12-01T18:00:00+08:00'))
     &&saved.tasks[0].repeatId==='r1'&&$('#t0 .ti.ddl-critical .ddl-warning').textContent.includes('1.2 倍')
     &&$('#t0 .ti.ddl-critical .interval-note').textContent.includes('约 24–36 分 · 核心 30 分')`));
-  await run(`click('[data-new]');$('#taskForm').elements.title.value='准备作业！';submit('taskForm');true`);
+  await run(`click('[data-new]');$('#taskForm').elements.title.value='准备作业！';click('#bd');click('[data-d="1"]');submit('taskForm');true`);
   assert.equal(await run(`document.querySelectorAll('[data-duplicate-choice]').length`),3);
   await run(`click('[data-duplicate-choice="duplicate"]');click('[data-todo-filter="unscheduled"]');true`);
   assert(await run(`$('#allTodos').textContent.includes('准备作业')&&!$('#allTodos').textContent.includes('旧日程')`));
-  await run(`click('[data-plan="local"]');click('#applyPlan');true`);
+  await run(`click('[data-section="week"]');click('[data-plan="local"]');click('#applyPlan');true`);
   assert(await run(`saved.tasks.find(t=>t.title==='准备作业').end>0`));
   assert(await run(`!!$('#t0 .next.ddl-critical .ddl-dot')`),'Next task surfaces the same critical assessment');
   console.log('PASS native state, time ranges, edit, schedule preview, and illustration slots');
@@ -260,7 +269,7 @@ async function verify() {
     {id:'past-1',title:'计算机网络作业',kind:'flex',done:true,duration:75,actual_duration_min:60},
     {id:'past-2',title:'计算机网络任务',kind:'flex',done:true,duration:75,actual_duration_min:100});
     nativeStateChanged();click('[data-new]');$('#taskForm').elements.title.value='计网作业';submit('taskForm');true`);
-  assert(await run(`saved.tasks.find(t=>t.title==='计网作业').duration===80&&$('#toast').textContent.includes('同类历史用时')`));
+  assert(await run(`saved.tasks.find(t=>t.title==='计网作业').duration===80&&$('#toast').textContent.includes('同类')`));
   await run(`saved.tasks.push({id:'existing-composition',title:'计算机组成原理任务',kind:'flex',duration:30,done:false});
     nativeStateChanged();click('[data-new]');$('#taskForm').elements.title.value='计组作业';submit('taskForm');true`);
   assert(await run(`document.querySelectorAll('[data-duplicate-choice]').length===3&&$('#sheet').textContent.includes('计算机组成原理任务')`));
@@ -292,8 +301,8 @@ async function verify() {
   assert(await run(`saved.chains.length===0&&saved.tasks.some(t=>t.title==='物理实验')&&!saved.tasks.some(t=>t.title==='交作业')
     &&!!$('#templateForm')&&!saved.tasks.some(t=>t.title==='实验报告')`));
   await run(`nativeBack();true`);
-  assert(await run(`$('#t2 > .card:first-child p').textContent.includes('水课')&&
-    ![...document.querySelectorAll('#t2 > .card:first-child .badge')].some(b=>b.textContent==='实验课')&&
+  assert(await run(`$('#pane-week > .card:first-child p').textContent.includes('水课')&&
+    ![...document.querySelectorAll('#pane-week > .card:first-child .badge')].some(b=>b.textContent==='实验课')&&
     !$('#t2 .wk .l')&&$('#t2 .wk').textContent.includes('物理实验')`));
   console.log('PASS chat proposal and selectable universal-image entries without automatic chains');
   await run(`click('[data-up]');nativeImagePicked(calls.at(-1).pick,'ready','');submit('imageForm');
@@ -301,7 +310,7 @@ async function verify() {
   assert(await run(`!pending&&!$('#imageForm')&&$('.chat').textContent.includes('图片识别失败：当前接口拒绝图片输入')&&
     $('#toast').textContent.includes('请选择视觉模型')`));
   console.log('PASS real upload button, native token, cancel and reselect, oversized image, vision choice, preview and API errors');
-  await run(`click('[data-i="3"]');click('[data-capsule-rss]');true`);
+  await run(`click('[data-i="3"]');click('[data-section="reading"]');click('[data-capsule-rss]');true`);
   assert(await run(`calls.some(x=>x.accepted)&&calls.at(-1).payload.action==='capsule_rss'`));
   await run(`nativeAiResult({id:calls.at(-1).id,ok:false,message:'RSS 暂无内容'});$('#capsuleForm').elements.source.value='实验内容';submit('capsuleForm');true`);
   assert(await run(`calls.at(-1).payload.action==='capsule'&&calls.at(-1).payload.source==='实验内容'`));
@@ -312,7 +321,7 @@ async function verify() {
   assert(await run(`saved.capsules.items.length===2&&saved.capsules.items[0].title==='ＡＩ·新模型'&&!$('#t3').textContent.includes('第三张')`));
   await run(`click('[data-delete-capsule]');true`);
   assert(await run(`saved.capsules.items.length===1&&saved.capsules.items[0].title==='编程周报'`));
-  await run(`click('[data-native="rss"]');$('#rssForm').elements.sources.value='https://example.org/rss';submit('rssForm');true`);
+  await run(`click('[data-section="tools"]');click('[data-native="rss"]');$('#rssForm').elements.sources.value='https://example.org/rss';submit('rssForm');true`);
   assert(await run(`saved.capsules.rss_sources[0]==='https://example.org/rss'&&!$('#mask.on')`));
   await run(`for(const key of ['ai','pin','diagnostics','notifications','exact','export','weather','campus','test'])click('[data-native="'+key+'"]');true`);
   assert(await run(`['configure','pin','diagnostics','notifications','exact','weather','campus'].every(call=>calls.includes(call))&&
@@ -320,7 +329,7 @@ async function verify() {
   await run(`nativeAiResult({id:calls.at(-1).test,ok:true,data:{message:'连接成功'}});click('[data-i="0"]');
     click('[data-q="准备睡觉/午休"]');$('#alarmForm').elements.wake.value='14:15';submit('alarmForm');true`);
   assert(await run(`saved.meta.mode==='rest'&&calls.at(-1).hour===14&&calls.at(-1).minute===15`));
-  await run('click(\'[data-i="3"]\');click(\'[data-native="diagnosticsReport"]\');true');
+  await run('click(\'[data-i="3"]\');click("#advancedTools summary");click(\'[data-native="diagnosticsReport"]\');true');
   assert(await run('$("#diagnosticJson").readOnly && $("#sheet").textContent.includes("3.8.5") && $("#sheet").textContent.includes("HTTP -1") && $("#sheet").textContent.includes("模拟超时") && $("#diagnosticJson").value.includes("<textarea>仍按原样展示</textarea>")'), 'Diagnostic sheet shows summary and literal full JSON');
   await run('click("#copyDiagnostics");click("#exportDiagnostics");nativeBack();click(\'[data-native="diagnosticsExport"]\');true');
   assert(await run('calls.at(-3).copiedDiagnostics && calls.at(-2).exportedDiagnostics===true && calls.at(-1).exportedDiagnostics===false'), 'Copy and both export entries reach the native diagnostic bridge');
@@ -359,11 +368,11 @@ async function verify() {
   await run(`window.testMicroArm=null;saved.tasks=saved.tasks.filter(t=>t.id!=='micro-test');nativeStateChanged();true`);
   await run(`click('[data-i="0"]');click('[data-q="刚下课·10分"]');click('[data-micro="skip"]');true`);
   assert(await run(`!$('#checkoutCard [data-checkout]')&&saved.tasks.find(t=>t.id==='late').checkout_type==='on_time_forgot'&&saved.micro_rec_logs.at(-1).reward===0`));
-  await run(`click('[data-i="2"]');click('[data-plan="review"]');$('#reviewForm').elements.goal.value='准备测验';submit('reviewForm');true`);
+  await run(`click('[data-i="2"]');click('[data-section="week"]');click('[data-plan="review"]');$('#reviewForm').elements.goal.value='准备测验';submit('reviewForm');true`);
   assert(await run(`calls.at(-1).payload.action==='review_split'&&calls.at(-1).payload.share_feedback===false`));
   await run(`reply({pieces:[]});click('#skipReview');true`);
   assert(await run(`calls.at(-1).action==='review_batch_decline'&&!$('#mask.on')`));
-  await run(`click('[data-plan="review"]');$('#reviewForm').elements.goal.value='准备测验';submit('reviewForm');true`);
+  await run(`click('[data-section="week"]');click('[data-plan="review"]');$('#reviewForm').elements.goal.value='准备测验';submit('reviewForm');true`);
   await run(`reply({pieces:[{kind:'concept',title:'过概念框架',duration:25},{kind:'quiz',title:'限时练习',duration:30},{kind:'mistakes',title:'翻错题',duration:20}]});
     click('#addReview');click('[data-i="0"]');click('[data-scene-mode="normal"]');editTask('review1');$('#taskForm details').open=true;click('[data-review-bad]');click('[data-review-reason="far"]');true`);
   assert(await run(`calls.at(-1).action==='review_vote'&&calls.at(-1).reason==='far'`));
@@ -384,11 +393,12 @@ async function verify() {
   console.log('PASS early reward, low-energy rest, opt-in extra task, and quick duration correction');
   await run(`click('[data-i="0"]');true`);
   assert(await run(`!$('#t0 [data-start]')&&!$('#t2 [data-start]')&&!$('#t0').textContent.includes('▶ 开始做')`));
-  await run(`click('[data-i="1"]');$('#ci').value='把准备作业再加十分钟';submit('chatForm');true`);
-  await run(`reply({reply:'可以加时',schedule_draft:{title:'准备作业',duration:10,priority:2},duplicate_check:{
+  // The earlier micro-start fixture may have started this task. Use an unstarted booking here.
+  await run(`delete saved.tasks.find(t=>t.title==='准备作业').started_at;nativeStateChanged();click('[data-i="1"]');$('#ci').value='把准备作业再加十分钟';submit('chatForm');true`);
+  await run(`reply({reply:'可以加时',schedule_draft:{title:'准备作业',duration:10,priority:2,deadline:'2026-12-01T18:00'},duplicate_check:{
     status:'extend_duration',matched_task_id:saved.tasks.find(t=>t.title==='准备作业').id,suggested_extra_min:10,reason:'同一待办'}});true`);
   await run(`click('[data-draft]');true`);
-  assert(await run(`$('[data-duplicate-choice="extend_duration"].p').textContent.includes('建议')&&document.querySelectorAll('[data-duplicate-choice]').length===3`));
+  assert(await run(`$('[data-duplicate-choice="extend_duration"].p')?.textContent.includes('建议')&&document.querySelectorAll('[data-duplicate-choice]').length===3`));
   await run(`click('[data-duplicate-choice="duplicate"]');true`);
   console.log('PASS start buttons removed and semantic duplicate recommendation');
   await run(`click('[data-i="0"]');saved.tasks.push({id:'blocked-print',title:'打印',kind:'flex',done:false,duration:20,start:Date.now()+120*60000});
@@ -420,7 +430,7 @@ async function verify() {
       {id:'audit-a',title:'审计 A',kind:'flex',duration:45,priority:2,done:false,start:null,deadline:now+55*M},
       {id:'audit-b',title:'审计 B',kind:'flex',duration:30,priority:2,done:false,start:now+30*M,end:now+60*M,deadline:now+60*M}
     ];
-    nativeStateChanged();click('[data-i="2"]');click('[data-plan="local"]');
+    nativeStateChanged();click('[data-i="2"]');click('[data-section="week"]');click('[data-plan="local"]');
     window.beforeApply=JSON.stringify(saved.tasks);return true})()`);
   assert(await run(`JSON.stringify(saved.tasks)===beforeApply&&$('#sheet').textContent.includes('原预约保留')&&!$('#applyPlan')&&!!$('#mask.on')`),
     'Preview retains old appointments and never offers a 15-minute collision for confirmation');
@@ -435,11 +445,13 @@ async function verify() {
   await run(`click('[data-i="3"]');true`);
   assert(await run(`(()=>{
     const groups=[...document.querySelectorAll('.settings-group')];
-    const expected=[['settingsAi',['ai','aihelp','test']],['settingsPermissions',['pin','diagnostics','notifications','exact']],
-      ['settingsLocation',['weather','campus','maphelp']],['settingsData',['export','rss','diagnosticsReport','diagnosticsExport']]];
+    click('[data-section="tools"]');
+    if(!$('#advancedTools').open)click('#advancedTools summary');
+    const expected=[['settingsAi',['ai','aihelp','test','weather','campus','maphelp']],['settingsPermissions',['notifications','exact','pin','diagnostics']],
+      ['settingsData',['export','rss']],['settingsAdvanced',['sandbox','csv','diagnosticsReport','diagnosticsExport']]];
     return groups.length===4 && groups.every((group,i)=>group.getAttribute('aria-labelledby')===expected[i][0]&&
       [...group.querySelectorAll('[data-native]')].map(button=>button.dataset.native).join(',')===expected[i][1].join(',')&&
-      group.getBoundingClientRect().right<=360&&[...group.querySelectorAll('button')].every(button=>button.offsetHeight>=42));
+      group.getBoundingClientRect().right<=360&&[...group.querySelectorAll('[data-native]')].every(button=>button.offsetHeight>=42));
   })()`),'Four 360px settings groups preserve every entry and tap target');
   await run(`click('[data-i="1"]');
     window.draftNode=$('#ci');window.composerNode=$('#chatForm');window.firstChatMessage=$('#chatMessages .msg');
@@ -528,16 +540,16 @@ async function verify() {
       {id:'series-b',kind:'fixed',repeatId:'lesson',repeatLabel:'每周一',title:'线性代数',start:base+(7*1440+300)*M,duration:40,priority:2},
       {id:'quota-slot',kind:'flex',quota_goal_id:'run',title:'校园跑',start:base+350*M,duration:25,priority:2});
     saved.quota_goals=[{id:'run',title:'校园跑',total_count:10,completed_count:2,duration:25,weekday_window:'18:00-20:00',weekend_window:'08:00-21:00'}];
-    nativeStateChanged();click('[data-i="2"]');click('[data-todo-filter="all"]');return true})()`);
+    nativeStateChanged();click('[data-i="2"]');click('[data-section="todos"]');click('[data-todo-filter="all"]');return true})()`);
   assert(await run(`document.querySelectorAll('#fixedSchedule [data-repeat-card="lesson"]').length===1&&
     !$('[data-series="lesson"]').open&&$('[data-repeat-card="lesson"]').textContent.includes('剩余 2 次')&&
     document.querySelectorAll('#allTodos [data-quota-card="run"]').length===1&&$('[data-quota-card="run"]').textContent.includes('2/10')&&!$('#allTodos [data-task-row="quota-slot"]')`));
   await run(`showTodo('series-b');click('[data-repeat-focus="lesson"]');true`);
-  assert(await run(`$('#fixedSchedule').open&&$('[data-series="lesson"]').open&&
+  assert(await run(`!$('#pane-week').hidden&&$('#fixedSchedule').open&&$('[data-series="lesson"]').open&&
     [...document.querySelectorAll('#allTodos [data-task-row]')].every(row=>find(row.dataset.taskRow).kind==='flex')&&
     [...document.querySelectorAll('#fixedSchedule [data-task-row]')].every(row=>find(row.dataset.taskRow).kind==='fixed')`));
   await run(`click('[data-repeat-location="lesson"]');$('#seriesLocationForm [name="location"]').value='综合教学楼 B302';
-    submit('seriesLocationForm');click('[data-new-todo]');true`);
+    submit('seriesLocationForm');click('[data-section="todos"]');click('[data-new-todo]');true`);
   assert(await run(`saved.tasks.filter(t=>t.repeatId==='lesson').every(t=>t.location==='综合教学楼 B302')&&
     $('#sheet').textContent.includes('记一条待办')`));
   await run(`nativeBack();true`);
@@ -551,7 +563,7 @@ async function verify() {
   assert(await run(`$('.duplicate-action').textContent.includes('疑似已有相似待办')&&
     $('.duplicate-action').textContent.includes('35 分')&&!$('.duplicate-action input').checked`));
   await run(`click('[data-jump-duplicate="original-ai-duplicate"]');true`);
-  assert(await run(`cur===2&&!!$('#allTodos [data-task-row="original-ai-duplicate"]')`));
+  assert(await run(`cur===2&&!$('#pane-todos').hidden&&!!$('#allTodos [data-task-row="original-ai-duplicate"]')`));
   await run(`click('[data-i="1"]');click('[data-extend-duplicate="0"]');true`);
   assert(await run(`$('.duplicate-action input').checked&&$('.duplicate-action').textContent.includes('加 25 分钟')`));
   await run(`click('.duplicate-action [data-new-duplicate="0"]');true`);
@@ -574,9 +586,9 @@ async function verify() {
   assert(await run(`$('#butlerMemory').textContent.includes('管家已记住 1 条偏好')&&!$('#butlerMemory').open`));
   await run(`click('#butlerMemory summary');click('[data-delete-preference]');true`);
   assert(await run(`$('#butlerMemory').open&&$('#butlerMemory').textContent.includes('管家已记住 0 条偏好')&&saved.user_preferences.length===0`));
-  await run(`click('[data-native="capsuleTopics"]');$('#capsuleTopicForm').elements.topics.value='AI大模型，新模型 Codex';submit('capsuleTopicForm');true`);
+  await run(`click('[data-section="reading"]');click('[data-native="capsuleTopics"]');$('#capsuleTopicForm').elements.topics.value='AI大模型，新模型 Codex';submit('capsuleTopicForm');true`);
   assert(await run(`saved.capsules.topics.join('|')==='AI大模型|新模型|Codex'&&$('#t3').textContent.includes('AI大模型 · 新模型 · Codex')`));
-  await run(`click('[data-native="capsuleTopics"]');$('#capsuleTopicForm').elements.topics.value='';submit('capsuleTopicForm');true`);
+  await run(`click('[data-section="reading"]');click('[data-native="capsuleTopics"]');$('#capsuleTopicForm').elements.topics.value='';submit('capsuleTopicForm');true`);
   assert(await run(`saved.capsules.topics.length===0`));
   await run(`click('[data-i="1"]');$('#ci').value='核对两项安排';submit('chatForm');reply({reply:'1. 第一项已完成\\n2. 第二项待安排'});true`);
   assert(await run(`[...document.querySelectorAll('.msg.ai .message-body')].some(node=>
@@ -716,7 +728,7 @@ async function verify() {
   console.log('PASS production timeline quick insert, unequal pointer swap, pool return and native save');
 
   await run(`window.beforeWeekly=JSON.stringify(saved);saved.tasks=[];saved.ml_state={};saved.monthly_stats=[];
-    nativeStateChanged();click('[data-i="3"]');click('[data-weekly-open]');true`);
+    nativeStateChanged();click('[data-i="3"]');click('[data-section="reading"]');click('[data-weekly-open]');true`);
   assert(await run(`!$('#weeklyInsights').hidden&&$('#weeklyBars').children.length===7&&
     $('#weeklyRhythm').textContent.includes('还没有完成记录')&&!/NaN|undefined/.test($('#weeklyInsights').innerHTML)`));
   await run(`click('[data-weekly-tab="1"]');true`);
@@ -725,7 +737,7 @@ async function verify() {
     $('#weeklyInsights').scrollWidth===$('#weeklyInsights').clientWidth`));
   await run(`nativeBack();ShunshiAndroid.saveState(beforeWeekly);nativeStateChanged();true`);
   const original=await run('JSON.stringify(saved)');
-  await run(`click('[data-i="3"]');click('[data-native="sandbox"]');true`);
+  await run(`click('[data-i="3"]');click('[data-section="tools"]');if(!$('#advancedTools').open)click('#advancedTools summary');click('[data-native="sandbox"]');true`);
   const awaitSwitch=async enabled=>{
     for(let i=0;i<50;i++){
       await delay(100);
@@ -734,7 +746,7 @@ async function verify() {
     throw Error('Demo switch did not refresh controls');
   };
   await awaitSwitch(true);
-  await run(`click('[data-i="3"]');click('[data-weekly-open]');click('[data-weekly-tab="1"]');true`);
+  await run(`click('[data-i="3"]');click('[data-section="reading"]');click('[data-weekly-open]');click('[data-weekly-tab="1"]');true`);
   assert(await run(`$('#weeklyPortrait').textContent.includes('25 条结账样本')&&$('#weeklyPortrait').textContent.includes('下降 10 个百分点')&&
     !$('#weeklyEnergyLine').hasAttribute('stroke-dasharray')&&!/NaN|undefined/.test($('#weeklyInsights').innerHTML)`));
   await run(`click('[data-weekly-share]');click('#copyWeeklyText');true`);
@@ -743,10 +755,10 @@ async function verify() {
   assert(await run(`$('#weeklyInsights').hidden&&!$('#app').inert`));
   console.log('PASS cold and trained weekly report rendering, chart, share preview and native copy');
 
-  await run(`click('[data-i="3"]');click('[data-native="csv"]');true`);
+  await run(`click('[data-i="3"]');click('[data-section="tools"]');if(!$('#advancedTools').open)click('#advancedTools summary');click('[data-native="csv"]');true`);
   assert(await run(`calls.at(-1).type==='text/csv'&&calls.at(-1).name.endsWith('.csv')&&calls.at(-1).content.charCodeAt(0)===0xfeff&&
     ['simulation','benchmark_logs','ml_state','monthly_stats'].every(s=>calls.at(-1).content.includes(s))`));
-  await run(`click('[data-native="sandbox"]');true`);
+  await run(`click('[data-section="tools"]');if(!$('#advancedTools').open)click('#advancedTools summary');click('[data-native="sandbox"]');true`);
   await awaitSwitch(false);
   assert.equal(await run('JSON.stringify(saved)'),original);
   console.log('PASS demo switch, labeled UTF-8 CSV export and restore controls');

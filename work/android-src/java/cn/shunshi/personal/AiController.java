@@ -118,7 +118,7 @@ public final class AiController {
             if(imageSlot>=0)rejectImage(id,message,null);else result.accept(event(id,kind,false,message));
             return;
         }
-        final JSONObject payload;final String key,base,model;final AiRequestOptions options;
+        final JSONObject payload;final AiCredentials.Connection initial;
         try{
             if(raw==null||raw.length()>(actionRequest?2500000:100000))throw new IllegalArgumentException("请求数据过多。");
             payload=new JSONObject(raw);
@@ -139,12 +139,11 @@ public final class AiController {
                 if(tasks.length()<1||tasks.length()>30)throw new IllegalArgumentException("一次 AI 安排支持 1 到 30 项普通待办。");
             }
             if (!actionRequest && !test && BailianHttp.isNewAction(action)) throw new IllegalArgumentException("请使用对应的 AI 功能入口。");
-            AiCredentials.Connection config=imageSlot>=0?AiCredentials.connection(activity,imageSlot):AiCredentials.connection(activity);
-            key=config.key;base=config.base;model=config.model;options=config.options;
+            initial="chat".equals(kind)?null:imageSlot>=0?AiCredentials.connection(activity,imageSlot):AiCredentials.connection(activity);
         }catch(Exception error){DiagnosticLog.record(activity,DiagnosticLog.forProfile(activity,kind),null,error);result.accept(event(id,kind,false,error instanceof IllegalArgumentException?error.getMessage():"请在 AI 配置中重新填写 API Key。"));return;}
         final String replyKind = kind;
         DiagnosticLog.Trace trace=new DiagnosticLog.Trace(replyKind);
-        trace.configure(base,model,key,options);
+        if(initial!=null)trace.configure(initial.base,initial.model,initial.key,initial.options);
         pendingId=id;final BailianHttp call=new BailianHttp();client=call;
         worker.execute(()->{
             JSONObject reply;
@@ -172,8 +171,12 @@ public final class AiController {
                 long localNanos=System.nanoTime()-before;
                 JSONObject local="chat".equals(replyKind)?AiSkillRouter.singleCourseCancellation(payload,
                     java.time.Instant.parse(payload.getString("prediction_at")).toEpochMilli(),java.time.ZoneId.systemDefault()):null;
-                if(local==null&&"chat".equals(replyKind))local=AiSkillRouter.memorySuggestion(payload.optString("text"));
+                if(local==null&&"chat".equals(replyKind))local=AiSkillRouter.localSuggestion(payload.optString("text"));
                 localChat=local!=null;
+                AiCredentials.Connection config=localChat?null:initial==null?AiCredentials.connection(activity):initial;
+                String base=config==null?"":config.base, model=config==null?"":config.model, key=config==null?"":config.key;
+                AiRequestOptions options=config==null?null:config.options;
+                if(config!=null)trace.configure(base,model,key,options);
                 JSONObject data=!localChat?call.call(base,model,key,payload,test,options,trace):
                     new JSONObject().put("proposal",local).put("ai_tokens",0);
                 if("chat".equals(replyKind)&&session==Store.session()){

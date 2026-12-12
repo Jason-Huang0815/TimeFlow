@@ -87,6 +87,8 @@ final class TaskArchive {
                 :task.optBoolean("done")&&!unfinished.contains(chainId)&&(selector.isEmpty()||selector.equals(task.optString("id")));
             if(!match||flexOnly&&!"flex".equals(task.optString("kind"))){kept.put(task);continue;}
             if(archive==null)archive=LocalMlEngine.defaults();
+            archiveWeekly(state,task,now,zone);
+            LocalMlEngine.archiveMeasurement(state,task);
             LocalMlEngine.learn(archive,task,zone);
             JSONObject graph=state.optJSONObject("campus_graph");
             String nodeId=task.optString("campus_node_id");
@@ -128,6 +130,30 @@ final class TaskArchive {
             }
         }
         return removed;
+    }
+    private static void archiveWeekly(JSONObject state,JSONObject task,long now,ZoneId zone)throws Exception{
+        java.time.LocalDate monday=TaskIntelligence.day(now,zone).with(java.time.DayOfWeek.MONDAY);
+        long at=task.optLong("completedAt");
+        if(!"flex".equals(task.optString("kind"))||task.optBoolean("cancelled")||at<=0||at>now||
+            TaskIntelligence.day(at,zone).isBefore(monday)||task.optString("checkout_type").matches("continued|split_tail|emergency_paused"))return;
+        JSONObject archive=state.optJSONObject("weekly_archive");
+        if(archive==null||!monday.toString().equals(archive.optString("week"))){
+            archive=new JSONObject().put("week",monday.toString()).put("counts",new JSONObject()).put("recent",new JSONArray());
+            state.put("weekly_archive",archive);
+        }
+        JSONObject counts=archive.getJSONObject("counts");
+        String day=String.valueOf(TaskIntelligence.day(at,zone).getDayOfWeek().getValue()-1);
+        counts.put(day,counts.optInt(day)+1);
+        if(LocalMlEngine.measured(task)){
+            JSONArray recent=archive.getJSONArray("recent");
+            recent.put(new JSONObject().put("title",task.optString("family_title",task.optString("title"))).put("at",at)
+                .put("budget",task.optInt("budget_min",task.optInt("duration"))).put("actual",task.getDouble("actual_duration_min")));
+            if(recent.length()>5){
+                int oldest=0;
+                for(int i=1;i<recent.length();i++)if(recent.getJSONObject(i).getLong("at")<recent.getJSONObject(oldest).getLong("at"))oldest=i;
+                recent.remove(oldest);
+            }
+        }
     }
     private static boolean canAutoArchive(JSONObject t,Set<String> unfinished){
         return t.optBoolean("done")&&("fixed".equals(t.optString("kind"))||QuotaGoals.isSession(t)&&(t.optBoolean("quota_counted")||!QuotaGoals.completion(t)))&&t.optLong("start")>0

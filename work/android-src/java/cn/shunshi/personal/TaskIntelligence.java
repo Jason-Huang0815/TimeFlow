@@ -240,6 +240,10 @@ public final class TaskIntelligence {
         if(!"pool".equals(choice))place(state,task,"tomorrow".equals(choice)?at(day(now,zone).plusDays(1),450,zone):now+60*MIN,zone,false,0);
     }
     public static void checkout(JSONObject state,JSONObject task,String choice,String detail,long now,ZoneId zone)throws Exception {
+        checkout(state,task,choice,detail,now,zone,0);
+    }
+    static void checkout(JSONObject state,JSONObject task,String choice,String detail,long now,ZoneId zone,int minutes)throws Exception{
+        if(minutes<0||minutes>10080)throw new IllegalArgumentException("本段实际用时应为 1–10080 分钟");
         if(finishFixed(task,now)||!open(task)) return;
         long plannedEnd=end(task), scheduled=task.optLong("start");
         if(QuotaGoals.isSession(task)&&scheduled>now)throw new IllegalArgumentException("到目标预约时间后再打卡");
@@ -247,8 +251,12 @@ public final class TaskIntelligence {
         if(due(task,now)&&"early".equals(choice)) throw new IllegalArgumentException("请在首页选择结账方式");
         if(!"early".equals(choice)&&!due(task,now)) throw new IllegalArgumentException("任务尚未到结账时间");
         boolean finalAssessment="just_right".equals(choice)||"too_long".equals(choice);
-        boolean autoEarly="early".equals(choice)&&scheduled>0&&now>scheduled&&now<plannedEnd;
         long accumulated=task.optLong("accumulated_min"),segment=Math.max(1,(plannedEnd-scheduled)/MIN);
+        long timedStart=task.optLong("started_at");
+        long timedEnd=due(task,now)&&!"overtime".equals(choice)?plannedEnd:now;
+        long measuredSegment=minutes>0?minutes:timedStart>0&&timedEnd>timedStart?Math.max(1,(timedEnd-timedStart)/MIN):0;
+        long previousMeasured=task.optLong("accumulated_measured_min");
+        boolean missingPrior=task.optBoolean("missing_segment",accumulated>0&&!task.has("accumulated_measured_min"));
         if("need_more".equals(choice)){
             if(QuotaGoals.isSession(task))throw new IllegalArgumentException("计次目标需要遵守允许时段");
             int duration=(int)Math.min(720,Math.max(10,5*Math.ceil(segment/10d)));
@@ -256,7 +264,8 @@ public final class TaskIntelligence {
             String family=task.optString("family_title",task.getString("title"));
             tail.put("family_title",family).put("family_plan_min",task.optInt("family_plan_min",task.getInt("duration")))
                 .put("title",family.substring(0,Math.min(94,family.length()))+" · 续做")
-                .put("accumulated_min",accumulated+segment).put("first_segment_min",task.optLong("first_segment_min",segment))
+                .put("accumulated_measured_min",previousMeasured+measuredSegment).put("missing_segment",missingPrior||measuredSegment==0)
+                .put("accumulated_min",accumulated+(measuredSegment>0?measuredSegment:segment)).put("first_segment_min",task.optLong("first_segment_min",segment))
                 .put("duration_source","continuation");
             task.put("done",true).put("completedAt",plannedEnd).put("checkout_type","continued").put("sample_confidence",0)
                 .put("continuation_task_id",tail.getString("id"));
@@ -286,14 +295,17 @@ public final class TaskIntelligence {
             .put("actual_duration_min",actual).put("checkout_at",now).put("is_early_done","early".equals(choice)&&scheduled>0&&now<plannedEnd);
         double confidence="on_time_forgot".equals(choice)?.25:estimated?.6:"emergency_paused".equals(choice)?0:actual==JSONObject.NULL&&!"split_tail".equals(choice)?0:1;
         task.put("sample_confidence",task.optBoolean("external_blocked")?0:confidence);
-        boolean completedContinuation=accumulated>0&&("on_time_forgot".equals(choice)||"overtime".equals(choice));
-        if(finalAssessment||autoEarly||completedContinuation){
-            double current=actual instanceof Number?((Number)actual).doubleValue():segment;
-            double minutes=accumulated+Math.max(1,overBudget?.85*current:current);
-            double settledConfidence=finalAssessment?(overBudget?.75:1):confidence;
-            task.put("actual_duration_min",minutes).put("settled_total",true)
-                .put("sample_confidence",task.optBoolean("external_blocked")?0:settledConfidence);
-            if(!task.optBoolean("external_blocked")&&settledConfidence>=.6)LocalMlEngine.recordFamily(state,task,minutes);
+        boolean timed=started>0&&("early".equals(choice)||"overtime".equals(choice));
+        boolean observed=minutes>0||timed;
+        task.put("budget_min",task.optInt("family_plan_min",task.optInt("budget_min",task.getInt("duration"))));
+        if(finalAssessment)task.put("duration_feedback",overBudget?"long":"right");
+        if(observed&&!missingPrior&&!"split_tail".equals(choice)&&!"emergency_paused".equals(choice)){
+            task.put("actual_duration_min",previousMeasured+measuredSegment).put("duration_evidence","measured")
+                .put("settled_total",true).put("sample_confidence",task.optBoolean("external_blocked")?0:1);
+        }else{
+            if(actual instanceof Number)task.put("estimated_duration_min",accumulated+((Number)actual).doubleValue());
+            task.put("duration_evidence","estimated").put("actual_duration_min",JSONObject.NULL).put("sample_confidence",0);
+            if("on_time_forgot".equals(choice)&&!finalAssessment)task.put("sample_confidence",.25);
         }
         JSONObject model=state.getJSONObject("ml_state");
         if("split_tail".equals(choice)) task.put("underestimated",true);
@@ -346,7 +358,8 @@ public final class TaskIntelligence {
         long started=Math.max(task.optLong("start"),task.optLong("started_at"));
         if(minutes<1||started<=0||minutes*MIN>task.optLong("completedAt")-started)
             throw new IllegalArgumentException("请填写从开始到原定结束之间的分钟数");
-        task.put("actual_duration_min",minutes).put("sample_confidence",1).put("sample_corrected",true);
+        if(task.optLong("accumulated_min")>0&&task.optBoolean("missing_segment",!task.has("accumulated_measured_min")))throw new IllegalArgumentException("前段未实测，无法确认整个任务的实际用时");
+        task.put("duration_evidence","measured").put("actual_duration_min",task.optLong("accumulated_measured_min")+minutes).put("sample_confidence",1).put("sample_corrected",true);
         LocalMlEngine.refit(state,zone);
     }
     private static JSONObject child(JSONObject task,String suffix,int duration)throws Exception {
@@ -419,7 +432,7 @@ public final class TaskIntelligence {
         JSONObject meta=state.getJSONObject("meta");
         int energy=meta.getInt("energy");
         JSONObject estimate=LocalMlEngine.predict(model,task,energy,earliest,zone);
-        int core=task.has("duration_source")?task.getInt("duration"):estimate.getInt("mu"),sigma=task.has("duration_source")?0:estimate.getInt("sigma");
+        int core=estimate.getInt("mu"),sigma=estimate.getInt("sigma");
         long coreLength=core*MIN;
         boolean exam="exam".equals(meta.optString("mode"));
         JSONArray heat=ResourceContention.heat(state,task,zone);

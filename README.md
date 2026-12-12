@@ -1,4 +1,4 @@
-# 顺时 Android 3.12.1 参赛源码 · 四驱战车
+# 顺时 Android 4.0.1 参赛源码 · 四驱战车
 
 ## 原创自研与开源组件说明
 
@@ -8,11 +8,17 @@
 
 ## 三分钟现场演示
 
-1. 打开「商店与胶囊」底部的「比赛演示与数据导出」，点击「一键开启演示沙盒」。首页报告卡可查看 25 条仿真学习样本训练出的耗时区间、临近截止原因与雨天带伞提示。
+1. 打开「胶囊与设置 → 设置与工具 → 高级与排障」，点击「一键开启演示沙盒」。首页报告卡可查看 25 条仿真学习样本训练出的耗时区间、临近截止原因与雨天带伞提示。
 2. 在「课表与链」查看教学楼 A/B 座聚合、橙色高峰连线及校园跑 3/10 进度。在「AI 管家」点击红点，体验地点别名确认。物理实验配套和周日 21 点洗衣拥堵规律均由本地规则产生。上述演示无需联网或配置密钥。
 3. 返回设置导出实验 CSV，再点击「还原我的真实数据」。CSV 为带 BOM 的 UTF-8，含 benchmark_logs、模型摘要和月度统计。dataset 列的 simulation 表示仿真，local 表示本机记录。local_ms 为本地处理毫秒数，ai_tokens 为接口返回的用量，空字段表示缺测。
 
 沙盒在切换前原样保存真实状态，恢复时一次提交原始数据并删除独立备份。两份状态的合计存储预算为 490,000 字节。接近上限时只把演示修改保存在内存，进程重启会重新生成匿名场景，原始备份一直保留到还原。
+
+## 4.0.1 使用变化
+
+首页恢复分时内联 SVG。「课表与链」可切换待办备忘、本周课表和校园路线。周报、信息胶囊和语录位于「胶囊与画像」。管家可在本机识别“精力调到6分”“切换到考试周”“设07:25闹钟”，确认后执行。提案中的相邻安排来自当前课表，最终以提交时的冲突检查为准。
+
+保留原有状态格式。地点更名时迁移双向路线，重新指定坐标时清除过期路线。提醒取通勤报价和手填提前量中较长的一项。
 
 ## 3.12.0 使用变化
 
@@ -20,9 +26,14 @@
 - 普通待办到点后可在「调整预留时间」反馈用时。选择另找空档会生成关联的续做任务，完成后合并结算前后用时。计次预约仍按目标时段和原结账规则处理。
 - AI 管家可为明确日期、唯一匹配的课程给出单次取消确认卡，也可为习惯、简称和课程楼栋给出记忆确认卡。建立待办时可采用同类任务的历史用时，缺少记录时默认预留 90 分钟。
 
+## 3.13.1 构建与小组件
+
+- 构建优先使用本机完整的 Android Build Tools，找不到时回退到工作区的 34.0.1。可用 `SHUNSHI_BUILD_TOOLS` 指定工具目录，用 `JAVA_HOME` 指定 JDK。
+- 桌面添加小组件时可显示静态预览与功能说明。`work/make-widget-preview.ps1` 可重新生成示例图。
+
 ## 复核本次提交
 
-在 Windows 的源码包根目录运行以下命令。构建需要 Python 3.9+ 和 JDK 17，网页回归需要 Node.js 22+ 和 Microsoft Edge。首次准备 SDK 运行 `python work/bootstrap_android.py`。请将 Maven Central 发布的 `org.json:json:20240303` 放到 `work/test-libs/json-20240303.jar`（SHA-256 为 `3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed`）。
+在 Windows 的源码包根目录运行以下命令。构建需要 Python 3.9+ 和 JDK 17 或 21，网页回归需要 Node.js 22+ 和 Microsoft Edge。首次准备 SDK 运行 `python work/bootstrap_android.py`。请将 Maven Central 发布的 `org.json:json:20240303` 放到 `work/test-libs/json-20240303.jar`（SHA-256 为 `3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed`）。
 
 ```powershell
 python work/verify_java.py
@@ -36,7 +47,7 @@ node work/verify-browser.cjs
 python work/build_android.py
 ```
 
-当前工程的签名 APK 位于 `outputs/shunshi-3.12.1.apk`（versionCode 70），同目录附 SHA-256 校验文件。从干净源码重新构建会生成独立测试签名。下列历史记录用于追溯，当前参赛包按上方步骤复核。
+当前工程的签名 APK 位于 `outputs/shunshi-4.0.1.apk`（versionCode 74），同目录附 SHA-256 校验文件。从干净源码重新构建会生成独立测试签名。下列历史记录用于追溯，当前参赛包按上方步骤复核。
 
 ## 版本沿革
 
@@ -88,7 +99,7 @@ AiCredentials 保留原 SharedPreferences 名及 Keystore alias，旧凭证可�
 - `outputs/顺时-交互原型.html`：历史交互原型。
 - `work/prepare_android_ui.py`：检查待打包的安卓页面并创建本地插画目录。
 - `work/prepare_ai_ui.py`、`work/ai-order-core.js`、`work/ai-ui.js`：加入通用 AI 配置入口与 AI 预览流程。
-- `work/bootstrap_android.py`：从 Android 官方下载 API 34 平台与 Build Tools 34.0.0，校验官方仓库元数据中的校验和，保存在工作目录。
+- `work/bootstrap_android.py`：从 Android 官方下载 API 34 平台与 Build Tools 34.0.1，校验官方仓库元数据中的校验和，保存在工作目录。
 - `work/build_android.py`：资源、Java/DEX 编译，生成签名并输出 APK。
 - `work/verify-schedule.cjs`、`work/TaskRulesTest.java`、`work/LocalPageTest.java`、`work/NotificationPlanTest.java`、`work/verify-native-ui.cjs`：排程、页面加载、通知生命周期与界面验证。
 - `outputs/OPPO安装与试用说明.md`：功能范围和必须补充的真机验证。
@@ -105,7 +116,7 @@ python work/build_android.py
 
 无需安装完整 Android Studio 或 Gradle。构建脚本使用 Android 官方提供的 AAPT2、D8、zipalign 和 apksigner。下载的 SDK 许可证会保存在 `work/toolchain/ANDROID-SDK-LICENSE.txt`。
 
-源代码包不包含 SDK 二进制、个人数据或签名私钥。首次构建会创建本地签名材料；请保留 `work/signing/` 以便后续升级，`work/signing/` 已由 `.gitignore` 排除，任何情况下不要提交或公开私钥。使用新的签名无法直接覆盖安装原有签名的 APK。原始 OPPO 交付包的签名材料保存在原开发工作目录；本仓库当前的分发签名以 `outputs/顺时-安装说明.md` 为准。
+源代码包不包含 SDK 二进制、个人数据或签名私钥。首次构建会创建本地签名材料；请保留 `work/signing/` 以便后续升级。使用新的签名无法直接覆盖安装原有签名的 APK。此聊天中交付 APK 的签名材料保存在原开发工作目录。
 
 ## 验证
 

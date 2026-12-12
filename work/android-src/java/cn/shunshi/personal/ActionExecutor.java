@@ -506,7 +506,7 @@ final class ActionExecutor {
         staged.add(target);sortSpans(staged);
         List<Span> moves=new ArrayList<>();
         for(Span old:displaced){
-            SlotPolicy policy=new SlotPolicy(state,old,now,zone,old.task.has("duration_source"));
+            SlotPolicy policy=new SlotPolicy(state,old,now,zone,false);
             long from=Math.max(old.end,target.end)+gap;
             Span moved=nextSlot(old.task,from,policy,true,windows,staged,gap,zone,state,now);
             if(moved==null)moved=nextSlot(old.task,from,policy,false,windows,staged,gap,zone,state,now);
@@ -672,12 +672,12 @@ final class ActionExecutor {
                 result.put(action);continue;
             }
             if("create_task".equals(type)){
-                if(params.has("duration"))action.put("duration_source","explicit");
+                if(params.has("duration")){action.put("duration_source","explicit");action.put("summary",limitSummary(action.optString("summary")+" · 手填 "+params.getInt("duration")+" 分钟"));}
                 else if(!params.has("end")){
                     int learned=LocalMlEngine.familyDuration(state,params.optString("title"));
                     action.put("duration_source",learned>0?"learned":"default");
                     params.put("duration",learned>0?learned:90);
-                    action.put("summary",limitSummary(action.optString("summary")+" · "+(learned>0?"按以往同类用时估算":"默认用时")+" "+params.getInt("duration")+" 分钟"));
+                    action.put("summary",limitSummary(action.optString("summary")+" · "+LocalMlEngine.familyEstimate(state,params.optString("title")).getString("source")+" "+params.getInt("duration")+" 分钟"));
                 }
             }
             JSONObject original="update_task".equals(type)?rows.get(params.optString("task_id")):null;
@@ -696,7 +696,7 @@ final class ActionExecutor {
                 if(inferred)slot=new Span(slot.start,slot.end,slot.task.put("water_friendly",true));
                 boolean explicit=params.has("start")&&params.has("end")&&explicitRange(userText,slot,now,zone);
                 boolean pinned=slot.fixed||explicit||original!=null&&QuotaGoals.isSession(original);
-                boolean keepDuration=pinned||action.has("duration_source")||original!=null&&original.has("duration_source");
+                boolean keepDuration=pinned;
                 String sameDayScope="";
                 if(explicit&&slot.fixed&&slot.start<ceilMinute(now)&&sameDay(slot,now,zone)){
                     if(userText.matches("(?s).*(补记|补录|补登).*"))sameDayScope="backfill";
@@ -746,7 +746,7 @@ final class ActionExecutor {
                 if(action.optBoolean("emergency_slot"))action.put("summary",limitSummary("⚠️ 应急紧迫方案 · 占用饭点/休息 · "+label(slot,zone)+" · "+title));
                 writeSlot(params,slot,zone);
                 if(canFit&&!sameDayScope.isEmpty())action.put("same_day_fixed",sameDayScope);
-                if(!keepDuration)params.put("duration",slot.task.optInt("duration",30));
+                if(!keepDuration&&!params.has("duration"))params.put("duration",slot.task.optInt("duration",30));
                 if(inferred){
                     if(insideWater(slot,staged))params.put("water_friendly",true);
                     else slot=new Span(slot.start,slot.end,slot.task.put("water_friendly",false));
@@ -810,15 +810,17 @@ final class ActionExecutor {
     static JSONObject matchingTodo(JSONObject state,JSONObject proposal,ZoneId zone)throws Exception{
         if(!"flex".equals(proposal.optString("kind")))return null;
         long deadline=time(proposal,"deadline",zone);
-        String title=LocalMlEngine.taskFamily(state,proposal.optString("title"));
+        String title=LocalMlEngine.canonicalTitle(state,proposal.optString("title"));
         JSONObject best=null;
-        double highest=.6;
+        double highest=.69;
         for(JSONObject row:TaskIntelligence.tasks(state)){
             if(!"flex".equals(row.optString("kind"))||row.optBoolean("done")||row.optBoolean("cancelled"))continue;
             long due=row.optLong("deadline");
             if((deadline>0)!=(due>0)||Math.abs(due-deadline)>48*60*MIN)continue;
             if(QuotaGoals.isSession(row)||row.optLong("started_at")>0)continue;
-            double score=LocalMlEngine.titleSimilarity(title,LocalMlEngine.taskFamily(state,row.optString("title")));
+            String other=LocalMlEngine.canonicalTitle(state,row.optString("title"));
+            if(!LocalMlEngine.markers(title).equals(LocalMlEngine.markers(other)))continue;
+            double score=LocalMlEngine.titleSimilarity(title,other);
             if(score>highest){best=row;highest=score;}
         }
         return best;

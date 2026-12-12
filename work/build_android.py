@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from pathlib import Path
 import argparse
 import hashlib
@@ -19,24 +20,46 @@ JAR = WORK / 'toolchain' / 'platforms-android-34' / 'android-34-ext12' / 'androi
 
 
 def find_build_tools():
-    # Build Tools 34.0.0 ships d8 8.2, which crashes on class files produced by JDK 21.
-    # Prefer a newer locally installed Build Tools (workspace toolchain is the fallback).
+    required = ('aapt2.exe', 'zipalign.exe', 'lib/d8.jar', 'lib/apksigner.jar')
+    def complete(path):
+        return all((path / name).is_file() for name in required)
+
     override = os.environ.get('SHUNSHI_BUILD_TOOLS')
     if override:
-        return Path(override)
+        path = Path(override)
+        if not complete(path):
+            raise ValueError('SHUNSHI_BUILD_TOOLS must point to a complete Windows Build Tools installation.')
+        return path
     roots = [Path(os.environ[key]) for key in ('ANDROID_HOME', 'ANDROID_SDK_ROOT') if os.environ.get(key)]
     if os.environ.get('LOCALAPPDATA'):
         roots.append(Path(os.environ['LOCALAPPDATA']) / 'Android' / 'Sdk')
+    candidates = []
     for root in roots:
-        if not (root / 'build-tools').is_dir():
-            continue
-        candidates = [item for item in (root / 'build-tools').iterdir() if (item / 'aapt2.exe').is_file()]
-        if candidates:
-            return max(candidates, key=lambda item: [int(part) if part.isdigit() else 0 for part in item.name.split('.')])
-    return WORK / 'toolchain' / 'build-tools-34.0.0' / 'android-14'
+        directory = root / 'build-tools'
+        if directory.is_dir():
+            for path in directory.iterdir():
+                parts = path.name.split('.')
+                if len(parts) == 3 and all(part.isdigit() for part in parts) and complete(path):
+                    version = tuple(map(int, parts))
+                    if version >= (34, 0, 0):
+                        candidates.append((version, path))
+    if candidates:
+        return max(candidates, key=lambda item: item[0])[1]
+    bundled = WORK / 'toolchain' / 'build-tools-34.0.0' / 'android-14'
+    if not complete(bundled):
+        raise ValueError('Android Build Tools unavailable. Run work/bootstrap_android.py or set SHUNSHI_BUILD_TOOLS.')
+    return bundled
 
 
-TOOLS = find_build_tools()
+@contextmanager
+def ordinary_temp_directory(parent, prefix):
+    # Inherit the output directory ACL on Windows.
+    directory = parent / (prefix + secrets.token_hex(8))
+    directory.mkdir()
+    try:
+        yield directory
+    finally:
+        shutil.rmtree(directory)
 
 
 def run(arguments, env=None):
@@ -58,13 +81,13 @@ def load_seed(path):
         raise ValueError('Seed must be a readable UTF-8 JSON state object within the app size limit.') from None
 
 
-def build(directory, asset_dir, java):
+def build(directory, asset_dir, java, tools):
     generated = directory / 'generated'
     generated.mkdir()
     compiled = directory / 'compiled.zip'
-    run([TOOLS / 'aapt2.exe', 'compile', '--dir', SRC / 'res', '-o', compiled])
+    run([tools / 'aapt2.exe', 'compile', '--dir', SRC / 'res', '-o', compiled])
     resources = directory / 'resources.apk'
-    run([TOOLS / 'aapt2.exe', 'link', '-o', resources, '-I', JAR, '--manifest', SRC / 'AndroidManifest.xml',
+    run([tools / 'aapt2.exe', 'link', '-o', resources, '-I', JAR, '--manifest', SRC / 'AndroidManifest.xml',
          '--java', generated, '-A', asset_dir, compiled])
     classes = directory / 'classes'
     classes.mkdir()
@@ -76,7 +99,7 @@ def build(directory, asset_dir, java):
             archive.write(item, item.relative_to(classes).as_posix())
     dex = directory / 'dex'
     dex.mkdir()
-    run([java, '-cp', TOOLS / 'lib' / 'd8.jar', 'com.android.tools.r8.D8', '--release', '--min-api', '26',
+    run([java, '-cp', tools / 'lib' / 'd8.jar', 'com.android.tools.r8.D8', '--release', '--min-api', '26',
          '--lib', JAR, '--output', dex, classes_jar])
     unsigned = directory / 'unsigned.apk'
     with zipfile.ZipFile(resources) as original, zipfile.ZipFile(unsigned, 'w') as result:
@@ -84,11 +107,11 @@ def build(directory, asset_dir, java):
             result.writestr(item, original.read(item.filename))
         result.write(dex / 'classes.dex', 'classes.dex', compress_type=zipfile.ZIP_DEFLATED)
     aligned = directory / 'aligned.apk'
-    run([TOOLS / 'zipalign.exe', '-f', '4', unsigned, aligned])
+    run([tools / 'zipalign.exe', '-f', '4', unsigned, aligned])
     return aligned
 
 
-def sign(aligned, signed, java):
+def sign(aligned, signed, java, tools):
     signing = WORK / 'signing'
     signing.mkdir(exist_ok=True)
     credentials = signing / 'credentials.json'
@@ -102,12 +125,12 @@ def sign(aligned, signed, java):
              '-storepass:env', 'SHUNSHI_STORE_PASSWORD', '-keypass:env', 'SHUNSHI_STORE_PASSWORD',
              '-alias', 'shunshi', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
              '-dname', 'CN=Shunshi Personal'], sign_env)
-    signer = TOOLS / 'lib' / 'apksigner.jar'
+    signer = tools / 'lib' / 'apksigner.jar'
     run([java, '-jar', signer, 'sign', '--ks', keystore, '--ks-key-alias', 'shunshi',
          '--ks-pass', 'env:SHUNSHI_STORE_PASSWORD', '--key-pass', 'env:SHUNSHI_STORE_PASSWORD',
          '--v4-signing-enabled', 'false', '--out', signed, aligned], sign_env)
     run([java, '-jar', signer, 'verify', '--verbose', signed])
-    run([TOOLS / 'zipalign.exe', '-c', '4', signed])
+    run([tools / 'zipalign.exe', '-c', '4', signed])
 
 
 def main():
@@ -133,26 +156,29 @@ def main():
             seed = load_seed(seed_path)
         except ValueError as error:
             parser.error(str(error))
-    java_path = shutil.which('java')
-    if not java_path:
-        parser.error('Java is required to build the APK.')
+    java_home = os.environ.get('JAVA_HOME')
+    java_path = Path(java_home) / 'bin' / 'java.exe' if java_home else shutil.which('java')
+    if not java_path or not Path(java_path).is_file():
+        parser.error('Set JAVA_HOME to a JDK or put Java on PATH.')
     java = Path(java_path).resolve()
+    if not java.with_name('javac.exe').is_file():
+        parser.error('The Java installation must include javac.exe.')
+    try:
+        tools = find_build_tools()
+    except ValueError as error:
+        parser.error(str(error))
+    print('Android Build Tools: ' + str(tools), flush=True)
     run([sys.executable, WORK / 'prepare_android_ui.py'])
     apk.parent.mkdir(parents=True, exist_ok=True)
     # Every intermediate APK containing the seed is kept in the same disposable directory.
-    # tempfile.TemporaryDirectory() creates mode-0700 directories that some Windows sandboxes
-    # refuse to write into or delete, so use an ordinary directory and clean it up explicitly.
-    temp = apk.parent / ('.shunshi-build-' + secrets.token_hex(4))
-    temp.mkdir()
-    try:
-        directory = temp
+    with ordinary_temp_directory(apk.parent, '.shunshi-build-') as directory:
         asset_dir = ASSETS
         if seed is not None:
             asset_dir = directory / 'assets'
             shutil.copytree(ASSETS, asset_dir)
             (asset_dir / SEED_ASSET).write_bytes(seed)
         signed = directory / 'signed.apk'
-        sign(build(directory, asset_dir, java), signed, java)
+        sign(build(directory, asset_dir, java, tools), signed, java, tools)
         with zipfile.ZipFile(signed) as archive:
             seed_file = 'assets/' + SEED_ASSET
             if seed is None:
@@ -165,8 +191,6 @@ def main():
         digest_file.write_text(digest + '  ' + apk.name + '\n', encoding='utf-8')
         signed.replace(apk)
         digest_file.replace(checksum)
-    finally:
-        shutil.rmtree(temp, ignore_errors=True)
     print('Built ' + str(apk) + ' (' + str(apk.stat().st_size) + ' bytes)', flush=True)
     print('SHA256 ' + digest, flush=True)
 

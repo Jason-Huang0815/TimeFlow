@@ -36,8 +36,40 @@ public class LocalMlEngineTest {
         check(ActionExecutor.matchingTodo(state,new JSONObject().put("kind","flex").put("title","近现代史作业"),ZONE)==open,
             "AI action lookup uses the same abbreviation rules for an unseen alias");
     }
+    private static void releaseLearning()throws Exception{
+        JSONObject state=state(task("one",at(9,0),60,"flex").put("title","计组作业 1"));
+        JSONObject row=state.getJSONArray("tasks").getJSONObject(0);
+        for(String[] pair:new String[][]{{"计组作业 1","计组作业 2"},{"实验报告（上）","实验报告（下）"},{"第1章 OS 作业","第2章 操作系统作业"}}){
+            row.put("title",pair[0]);
+            JSONObject proposed=new JSONObject().put("kind","flex").put("title",pair[1]);
+            check(ActionExecutor.matchingTodo(state,proposed,ZONE)==null,"Different instance cannot be a duplicate");
+            check(LocalMlEngine.taskFamily(state,pair[0]).equals(LocalMlEngine.taskFamily(state,pair[1])),"Instances share effort family");
+        }
+        for(String[] pair:new String[][]{{"OS 作业","操作系统作业"},{"AI 作业","人工智能作业"},{"计组","计算机组成原理"}}){
+            row.put("title",pair[0]);
+            check(ActionExecutor.matchingTodo(state,new JSONObject().put("kind","flex").put("title",pair[1]),ZONE)==row,"Equivalent course aliases");
+        }
+        row.put("title","OS 作业 1");
+        TaskIntelligence.checkout(state,row,"need_more","",at(10,0),ZONE,35);
+        JSONObject tail=state.getJSONArray("tasks").getJSONObject(1);
+        TaskIntelligence.checkout(state,tail,"too_long","",tail.getLong("end"),ZONE,20);
+        check(tail.getInt("actual_duration_min")==55&&LocalMlEngine.measured(tail),"Two observed segments total 55");
+        JSONObject before=LocalMlEngine.familyEstimate(state,"操作系统作业 2");
+        check(before.getInt("count")==1&&before.getInt("minutes")==55,"One completed family observation");
+        TaskArchive.remove(state,tail.getString("id"),tail.getLong("end"),ZONE);
+        check(before.similar(LocalMlEngine.familyEstimate(state,"操作系统作业 2"))&&state.getJSONObject("weekly_archive").getJSONObject("counts").getInt("0")==1,"Archive retains estimate, N and weekday count");
+        JSONObject p=new JSONObject().put("actions",new JSONArray().put(new JSONObject().put("type","create_task").put("summary","记作业")
+            .put("params",new JSONObject().put("kind","flex").put("title","操作系统作业 2"))));
+        ActionExecutor.preflight(state,p,"记作业",at(13,0),ZONE);
+        check(p.getJSONArray("actions").getJSONObject(0).getJSONObject("params").getInt("duration")==before.getInt("minutes"),"Chat uses identical archived estimate");
+        JSONObject no=task("未知",at(14,0),60,"flex");state.getJSONArray("tasks").put(no);
+        TaskIntelligence.checkout(state,no,"too_long","",at(15,0),ZONE);
+        check(no.isNull("actual_duration_min")&&LocalMlEngine.familyDuration(state,"未知")==0&&"long".equals(no.getString("duration_feedback")),"Qualitative feedback never manufactures minutes");
+        System.out.println("PASS instance identity, bilingual families, measured continuation, qualitative checkout and archived estimates");
+    }
     public static void main(String[] args)throws Exception{
         abbreviationDuration();
+        releaseLearning();
         JSONObject draft=task("基础",at(9,0),30,"flex");
         JSONObject state=state(draft),model=state.getJSONObject("ml_state");
         check(state.getInt("version")==3&&model.getInt("sample_count")==0,"v2 state upgrades and starts cold");
@@ -47,11 +79,11 @@ public class LocalMlEngineTest {
         check(LocalMlEngine.recommend(model,8,4,true,true).equals("micro_todo"),"LinUCB learns from acceptance");
         JSONObject forgot=task("忘记",at(9,0),30,"flex").put("started_at",at(9,0));
         TaskIntelligence.checkout(state,forgot,"on_time_forgot","",at(11,7),ZONE);
-        check(forgot.getLong("completedAt")==at(9,30)&&forgot.getInt("actual_duration_min")==30&&forgot.getDouble("sample_confidence")==.25
-            &&model.getDouble("effective_samples")==.25,"On-time checkout uses only scheduled duration at quarter confidence");
+        check(forgot.getLong("completedAt")==at(9,30)&&forgot.isNull("actual_duration_min")&&forgot.getInt("estimated_duration_min")==30&&forgot.getDouble("sample_confidence")==.25
+            &&model.optDouble("effective_samples",0)==0,"Scheduled duration remains an estimate excluded from training");
         JSONObject paused=task("急事",at(9,0),30,"flex").put("started_at",at(9,0));
         TaskIntelligence.checkout(state,paused,"emergency_paused","充电",at(9,35),ZONE);
-        check(paused.isNull("actual_duration_min")&&paused.getInt("sample_confidence")==0&&model.getDouble("effective_samples")==.25,"Emergency excluded");
+        check(paused.isNull("actual_duration_min")&&paused.getInt("sample_confidence")==0&&model.optDouble("effective_samples",0)==0,"Emergency excluded");
         JSONObject sample=task("有实际耗时",at(9,0),30,"flex").put("started_at",at(9,7)).put("energy_at_start",7)
             .put("completedAt",at(10,15)).put("actual_duration_min",68).put("checkout_type","overtime");
         for(int i=0;i<45;i++)LocalMlEngine.learn(model,sample,ZONE);
@@ -451,11 +483,11 @@ public class LocalMlEngineTest {
         work=state.getJSONArray("tasks").getJSONObject(0);tracked=state.getJSONArray("tasks").getJSONObject(1);
         TaskIntelligence.checkout(state,work,"on_time_forgot","",at(9,35),ZONE);
         TaskIntelligence.reportEarly(state,work,at(9,35)+1000,ZONE);
-        check(work.optBoolean("sample_earlier")&&work.getDouble("sample_confidence")==.25&&work.getInt("actual_duration_min")==30
-            &&model.getJSONArray("duration_weights").getDouble(0)<0,"One click adds a mild negative signal without inventing actual minutes");
+        check(work.optBoolean("sample_earlier")&&work.getDouble("sample_confidence")==.25&&work.isNull("actual_duration_min")&&work.getInt("estimated_duration_min")==30
+            &&model.getInt("sample_count")==0,"Earlier feedback remains qualitative without inventing minutes");
         TaskIntelligence.checkout(state,tracked,"early","",at(10,0),ZONE);
-        check(tracked.getDouble("sample_confidence")==.6&&tracked.getInt("actual_duration_min")==20
-            &&Math.abs(model.getDouble("effective_samples")-.85)<1e-9,"Early finish without start learns at 0.6");
+        check(tracked.getDouble("sample_confidence")==0&&tracked.isNull("actual_duration_min")&&tracked.getInt("estimated_duration_min")==20
+            &&model.optDouble("effective_samples",0)==0,"Early finish without start remains an estimate");
         double[] earlier={.9,.6,.9,.9}, betterEnergy={.6,1,.9,.9};
         check(LocalMlEngine.reviewScore(model,earlier)>LocalMlEngine.reviewScore(model,betterEnergy),"Earlier slot initially ranks first");
         for(int i=0;i<3;i++)LocalMlEngine.reviewFeedback(model,"",true,betterEnergy);
@@ -474,7 +506,7 @@ public class LocalMlEngineTest {
         JSONObject finishedState=new JSONObject(state.toString());
         JSONObject finishedTail=finishedState.getJSONArray("tasks").getJSONObject(1);
         TaskIntelligence.checkout(finishedState,finishedTail,"on_time_forgot","",tail.getLong("end"),ZONE);
-        check(finishedTail.getDouble("actual_duration_min")==90&&finishedTail.getDouble("sample_confidence")==.25,
+        check(finishedTail.isNull("actual_duration_min")&&finishedTail.getDouble("estimated_duration_min")==90&&finishedTail.getDouble("sample_confidence")==.25,
             "A routine checkout settles both segments at the original low confidence");
         JSONObject context=new JSONObject().put("action","chat").put("text","今天完成了什么");
         AiSkillRouter.prepare(context,state,at(10,0),ZONE);
@@ -513,7 +545,7 @@ public class LocalMlEngineTest {
         JSONObject state=state(task("reported",at(9,0),40,"flex"));
         JSONObject task=state.getJSONArray("tasks").getJSONObject(0), model=state.getJSONObject("ml_state");
         TaskIntelligence.checkout(state,task,"on_time_forgot","",at(10,10),ZONE);
-        check(task.getDouble("sample_confidence")==.25&&model.getDouble("effective_samples")==.25,"Weak default evidence");
+        check(task.getDouble("sample_confidence")==.25&&model.optDouble("effective_samples",0)==0,"Weak default evidence");
         TaskIntelligence.correctDuration(state,task,25,ZONE);
         check(task.getDouble("sample_confidence")==1&&task.getInt("actual_duration_min")==25&&model.getDouble("effective_samples")==1
             &&model.getInt("sample_count")==1,"Correction replaces the weak sample");

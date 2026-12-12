@@ -365,6 +365,7 @@ public class MainActivity extends Activity {
                 String error=Store.intelligence(MainActivity.this,input);
                 if(error.isEmpty())runOnUiThread(()->{
                     TaskSystem.refresh(MainActivity.this,true);
+                    if("capsule_window".equals(input.optString("action")))CapsuleFeedJob.schedule(MainActivity.this);
                     if("confirmation_decide".equals(input.optString("action"))&&input.optBoolean("accepted")||"poi_search".equals(input.optString("action"))||"poi_choice".equals(input.optString("action"))&&("yes".equals(input.optString("choice"))||"search".equals(input.optString("choice"))))
                         WeatherAndMapService.refreshMapAfterChange(MainActivity.this);
                 });
@@ -379,6 +380,28 @@ public class MainActivity extends Activity {
                 if(error.isEmpty())runOnUiThread(()->{TaskSystem.refresh(MainActivity.this,true);sync();});
                 return error;
             }catch(Exception invalid){return "无法保存时间轴，请重新打开后再试";}
+        }
+        // Read-only cache per bridge. Any Store change invalidates the parsed graph.
+        private String travelSnapshot;
+        private JSONObject travelState;
+        @JavascriptInterface public synchronized int travelQuote(String origin,String destination,long depart){
+            try{
+                String snapshot=Store.load(MainActivity.this);
+                if(!snapshot.equals(travelSnapshot)){
+                    travelState=new JSONObject(snapshot);
+                    travelSnapshot=snapshot;
+                }
+                return CampusRules.bookingTravel(travelState,new JSONObject(origin),new JSONObject(destination),depart,System.currentTimeMillis(),java.time.ZoneId.systemDefault());
+            }catch(Exception invalid){return -1;}
+        }
+        @JavascriptInterface public String taskAdvice(String title,String deadline){
+            try{
+                JSONObject state=new JSONObject(Store.load(MainActivity.this));
+                JSONObject p=new JSONObject().put("title",title).put("kind","flex");
+                if(!deadline.isEmpty())p.put("deadline",deadline);
+                JSONObject match=ActionExecutor.matchingTodo(state,p,java.time.ZoneId.systemDefault());
+                return LocalMlEngine.familyEstimate(state,title).put("match",match==null?"":match.getString("id")).toString();
+            }catch(Exception error){return "{}";}
         }
         @JavascriptInterface public String durationEstimates(){
             try{return LocalMlEngine.taskEstimates(new JSONObject(Store.load(MainActivity.this)),

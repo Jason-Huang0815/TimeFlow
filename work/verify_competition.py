@@ -6,17 +6,18 @@ import io
 import re
 import struct
 import subprocess
-import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 from xml.etree import ElementTree
 
+from build_android import ordinary_temp_directory
+
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "work"
 SRC = WORK / "android-src"
-APK = ROOT / "outputs/shunshi-3.12.1.apk"
+APK = ROOT / "outputs/shunshi-4.0.1.apk"
 CHECKSUM = APK.with_name(APK.name + ".sha256.txt")
-SCRIPTS = ["bootstrap_android.py", "build_android.py", "prepare_android_ui.py", "verify_java.py", "verify_competition.py"]
+SCRIPTS = ["bootstrap_android.py", "build_android.py", "prepare_android_ui.py", "verify_java.py", "verify_competition.py", "make-widget-preview.ps1"]
 KNOWN_MARKERS = {
     2: "f5648daa9b7d3583bc55985e1ad046bfd5d77b3e7d1ff58337fb5f2e6a6c38da",
     4: "10cd09fd5d3ced79632223be674a7bd8e0a488140a132c4d4c77384da7204c0d",
@@ -24,10 +25,10 @@ KNOWN_MARKERS = {
 
 
 def inputs():
-    files = [SRC / "AndroidManifest.xml", SRC / "assets/index.html", ROOT / "README.md", APK, CHECKSUM]
+    files = [SRC / "AndroidManifest.xml", SRC / "assets/index.html", ROOT / "README.md", ROOT / ".gitignore", APK, CHECKSUM]
     files.extend((SRC / "java").rglob("*.java"))
     files.extend((SRC / "res").rglob("*.xml"))
-    files.append(SRC / "res/drawable-nodpi/ic_app_launcher.png")
+    files.extend(SRC / "res/drawable-nodpi" / name for name in ("ic_app_launcher.png", "widget_preview.png"))
     files.extend(WORK / name for name in SCRIPTS)
     files.extend(WORK.glob("*Test.java"))
     files.extend(WORK.glob("verify-*.cjs"))
@@ -76,11 +77,27 @@ process.stdout.write(vm.runInNewContext(source+';experimentCsv(state,false)', {s
 def verify_apk():
     manifest = ElementTree.parse(SRC / "AndroidManifest.xml").getroot()
     ns = "{http://schemas.android.com/apk/res/android}"
-    assert (manifest.get(ns + "versionName"), manifest.get(ns + "versionCode")) == ("3.12.1", "70")
+    assert (manifest.get(ns + "versionName"), manifest.get(ns + "versionCode")) == ("4.0.1", "74")
+    assert manifest.get("package") == "cn.shunshi.personal"
+    widget = ElementTree.parse(SRC / "res/xml/next_widget.xml").getroot()
+    assert widget.get(ns + "previewImage") == "@drawable/widget_preview"
+    assert widget.get(ns + "previewLayout") == "@layout/next_widget"
+    assert widget.get(ns + "description") == "@string/widget_description"
+    strings = ElementTree.parse(SRC / "res/values/strings.xml").getroot()
+    assert strings.find("./string[@name='widget_description']").text.strip()
+    preview = (SRC / "res/drawable-nodpi/widget_preview.png").read_bytes()
+    assert preview.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack_from(">II", preview, 16) == (720, 360)
+    offset = 8
+    while offset < len(preview):
+        size, kind = struct.unpack_from(">I4s", preview, offset)
+        assert kind in {b"IHDR", b"sRGB", b"gAMA", b"pHYs", b"IDAT", b"IEND"}, "Unexpected PNG metadata"
+        offset += size + 12
+    assert offset == len(preview)
     assert CHECKSUM.read_text(encoding="utf-8").split() == [hashlib.sha256(APK.read_bytes()).hexdigest(), APK.name]
     with ZipFile(APK) as bundle:
         names = bundle.namelist()
         assert [n for n in names if n.startswith("assets/")] == ["assets/index.html"]
+        assert sum(Path(n).name == "widget_preview.png" for n in names) == 1
         assert bundle.read("assets/index.html") == (SRC / "assets/index.html").read_bytes()
         assert [n for n in names if n.endswith(".dex")] == ["classes.dex"]
         assert not any(n.endswith((".jar", ".so")) for n in names)
@@ -101,8 +118,8 @@ def verify_apk():
 
 def package(files, dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-        staged = Path(tmp) / dest.name
+    with ordinary_temp_directory(dest.parent, ".shunshi-package-") as tmp:
+        staged = tmp / dest.name
         expected = {p.relative_to(ROOT).as_posix(): p for p in files}
         with ZipFile(staged, "w", ZIP_DEFLATED) as archive:
             archive.writestr("work/android-src/assets/img/", "")
@@ -119,7 +136,7 @@ def package(files, dest):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--package", action="store_true")
-    parser.add_argument("--archive", type=Path, default=APK.parent / "四驱战车-作品应用程序源代码.zip")
+    parser.add_argument("--archive", type=Path, default=APK.parent / "四驱战车-作品应用程序源代码-v4.0.1.zip")
     args = parser.parse_args()
     files = inputs()
     verify_anonymous(files)

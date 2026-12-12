@@ -180,7 +180,7 @@ public final class CampusRules {
                 String rule=preferences.optString(i);
                 if(!rule.startsWith("课程地点："))continue;
                 String[] pair=rule.substring(5).split(" → ",2);
-                if(pair.length==2&&!pair[0].isEmpty()&&LocalMlEngine.taskFamily(state,task.optString("title")).contains(LocalMlEngine.taskFamily(state,pair[0]))){
+                if(pair.length==2&&!pair[0].isEmpty()&&LocalMlEngine.canonicalTitle(state,task.optString("title")).contains(LocalMlEngine.canonicalTitle(state,pair[0]))){
                     task.put("location",pair[1]+" "+room);break;
                 }
             }
@@ -291,15 +291,46 @@ public final class CampusRules {
         }
         return route;
     }
+    // Build one ordered index per refresh. Preserve any longer user-supplied lead.
+    static void reminderTravel(JSONObject state,List<TaskRules.Task> tasks,long now,ZoneId zone)throws Exception{
+        JSONArray rows=state.getJSONArray("tasks");
+        java.util.TreeMap<Long,Integer> arrivals=new java.util.TreeMap<>();
+        for(int i=0;i<tasks.size();i++){
+            TaskRules.Task t=tasks.get(i);
+            if(!t.cancelled&&!t.locked()&&t.start>0&&!t.location.trim().isEmpty())
+                arrivals.put(t.end(),i);
+        }
+        for(int i=0;i<tasks.size();i++){
+            TaskRules.Task t=tasks.get(i);
+            if(t.done||t.cancelled||t.locked()||t.start<=now)continue;
+            Map.Entry<Long,Integer> prior=arrivals.floorEntry(t.start);
+            JSONObject target=rows.getJSONObject(i);
+            int minutes=0;
+            if(prior!=null&&t.start-prior.getKey()<=6*60*60000L)
+                minutes=bookingTravel(state,rows.getJSONObject(prior.getValue()),target,prior.getKey(),now,zone);
+            else if(QuotaGoals.rain(state,TaskIntelligence.day(t.start,zone),now,zone))
+                minutes=commuteFrom(state,target,t.start,zone,true,null);
+            t.commuteMinutes=Math.max(t.commuteMinutes,minutes);
+        }
+    }
     static int bookingTravel(JSONObject state,JSONObject from,JSONObject to,long depart,long now,ZoneId zone)throws Exception{
         if(from.isNull("location")||to.isNull("location")||from.optString("location").trim().isEmpty()||to.optString("location").trim().isEmpty())return 0;
         JSONObject graph=state.getJSONObject("campus_graph");
         String a=building(from,graph,state),b=building(to,graph,state);
         if(a.isEmpty()||b.isEmpty()||a.equals(b))return 0;
-        if(LocationRules.adjacent(a,b))return 4;
+        
         boolean walk=QuotaGoals.rain(state,TaskIntelligence.day(depart,zone),now,zone);
+        return quote(state,a,b,walk,depart,zone);
+    }
+    private static int quote(JSONObject state,String a,String b,boolean walk,long depart,ZoneId zone)throws Exception{
+        JSONObject graph=state.getJSONObject("campus_graph");
         String mode=walk?"walk_min":"ebike_min",aid=id(a),bid=id(b);
         JSONObject measured=routeRecord(graph,aid,bid),reverse=routeRecord(graph,bid,aid),estimate=edge(graph.getJSONArray("edges"),aid,bid);
+        if(LocationRules.adjacent(a,b))return estimate!=null&&estimate.optBoolean("indoor_transfer")?(int)Math.ceil(estimate.optDouble("walk_min",4)):4;
+        if(estimate!=null&&estimate.optInt("samples")>0){
+            double calibrated=estimate.optDouble(mode,0);
+            if(calibrated>0)return (int)Math.ceil(Math.min(180,calibrated*(walk?1.25:1)*(LocalMlEngine.peak(depart,zone)?estimate.optDouble("peak_factor",1):1)));
+        }
         double minutes=measured==null?0:measured.optDouble(mode,0);
         if(minutes<=0&&reverse!=null)minutes=reverse.optDouble(mode,0);
         if(minutes<=0&&estimate!=null)minutes=estimate.optDouble(mode,0);
@@ -314,6 +345,11 @@ public final class CampusRules {
     static int commuteFrom(JSONObject state,JSONObject task,long time,ZoneId zone,boolean walk,JSONObject previous)throws Exception {
         if("flex".equals(task.optString("kind"))&&(task.isNull("location")||task.optString("location").trim().isEmpty())
             &&building(task,state.getJSONObject("campus_graph"),state).isEmpty())return 0;
+        if(previous!=null){
+            JSONObject g=state.getJSONObject("campus_graph");
+            String a=building(previous,g,state),b=building(task,g,state);
+            if(!a.isEmpty()&&!b.isEmpty())return a.equals(b)?0:quote(state,a,b,walk,time,zone);
+        }
         JSONObject edge=routeFrom(state,task,previous);
         if(edge!=null&&edge.optBoolean("indoor_transfer"))return (int)Math.ceil(edge.optDouble("walk_min",4));
         if(!task.isNull("needs_travel")&&!task.optBoolean("needs_travel"))return 0;
@@ -326,7 +362,8 @@ public final class CampusRules {
     }
     static void calibrate(JSONObject state,JSONObject task,int actual,long now,ZoneId zone)throws Exception {
         if(actual<1||actual>180||task.optInt("actual_commute_min")>0)throw new IllegalArgumentException("请输入 1–180 分钟，单次行程只记一次");
-        long at=task.optLong("started_at",now);
+        long at=task.optLong("started_at");
+        if(at<=0)at=now;
         boolean walk=task.optLong("started_at")>0?"rain_walk".equals(task.optString("weather_mode")):badWeather(state,now);
         boolean peak=LocalMlEngine.peak(at,zone);
         JSONObject e=route(state,task,at,zone),model=state.getJSONObject("ml_state");

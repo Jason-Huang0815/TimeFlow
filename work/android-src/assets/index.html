@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#FAF6EF">
-<title>顺时 v3.3.1</title>
+<title>顺时 v4.0.1</title>
 <style>
 :root{--bg:#FAF6EF;--card:#FFFDF9;--pri:#C67248;--sage:#5B7F67;--amb:#D99B4E;--red:#C84B31;--ink:#332820;--mute:#8D7F72;--line:#EFE5D6;--soft:#F5ECDF;--acc:var(--pri);
 --sh:0 10px 28px -10px rgba(198,114,72,.28),0 2px 6px rgba(90,60,30,.05);--r:22px}
@@ -263,6 +263,16 @@ nav button{position:relative}nav button.has-pending::after{content:'';position:a
 .weekly-share .ft{text-align:center;margin-top:14px}
 .operation-issue{margin-top:8px;padding:10px;border:1px solid #E9C6A1;border-radius:12px;background:#FFF1DF;color:#754822;font-size:13px}
 .operation-issue .btn{margin-top:6px}
+.proposal-diff{display:block;padding:6px 9px;background:var(--soft);color:var(--ink);border-radius:9px;margin-top:5px}
+.page-switch{margin:0 0 14px;padding:4px;gap:3px}
+.page-switch button{flex:1;min-height:40px;font-size:13px;padding:5px 3px;font-weight:700;color:#715d4c}
+.page-switch button.on{background:var(--card);color:#994c2a;box-shadow:0 2px 6px #8250291c}
+.settings-group [data-native]{min-height:42px}
+.settings-group details,.settings-group .settings-actions+details{margin:12px 0 0}
+.tab .settings-group summary,.tab [data-panel] summary{padding:4px 0;font-weight:600;color:#705b49}
+.settings-group[open]>summary{margin-bottom:12px}
+#otherDates .row{margin-top:10px;max-height:230px;overflow:auto}
+#pane-reading [data-weekly-open]{width:100%;min-height:42px}
 </style>
 </head>
 <body>
@@ -338,6 +348,12 @@ globalThis.ScheduleCore = (() => {
       ||!!place&&!/寝室|宿舍|家里|房间|线上|在线|居家|online/i.test(place);
   }
   // Keep the normalization and matching rules aligned with LocalMlEngine.titleSimilarity.
+  const instancePattern=/第[零〇一二两三四五六七八九十百千万0-9]+(?:单元|部分|[章节次讲周题回篇册组期])|(?:chapter|part|section|ch)\.?[0-9]+|(?<=作业|报告|练习)[一二三四五六七八九十]+$|\([上中下]\)|[上中下](?:篇|册|部|半)$|[0-9]+/gu;
+  const canonical=value=>String(value||'').normalize('NFKC').toLowerCase()
+    .replace(/(?<![a-z0-9])os(?![a-z0-9])/g,'操作系统').replace(/(?<![a-z0-9])ai(?![a-z0-9])/g,'人工智能')
+    .replace(/计组/g,'计算机组成原理').replace(/大物/g,'大学物理').replace(/\s+/g,'');
+  const instances=value=>(canonical(value).match(instancePattern)||[]).join('/');
+  const family=value=>canonical(value).replace(instancePattern,'');
   const taskType=/(实验报告|作业|报告|复习|预习|测验|考试|论文|练习|打卡|项目|实验|任务)$/u;
   function titleParts(value){
     const title=String(value||'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'')
@@ -367,7 +383,8 @@ globalThis.ScheduleCore = (() => {
     let best=null,highest=threshold;
     for(const task of tasks){
       if(task.done||task.cancelled||task.kind!=='flex'||!eligible(task))continue;
-      const score=titleSimilarity(title,task.title);
+      if(instances(title)!==instances(task.title))continue;
+      const score=titleSimilarity(canonical(title),canonical(task.title));
       if(score>highest){best=task;highest=score;}
     }
     return best;
@@ -378,7 +395,7 @@ globalThis.ScheduleCore = (() => {
     return similarPending(tasks,proposal.title,task=>{
       const due=Number(task.deadline)||0;
       return !task.quota_goal_id&&!task.started_at&&(deadline>0)===(due>0)&&Math.abs(due-deadline)<=48*60*minute;
-    },.6);
+    },.69);
   }
   function duplicateTask(tasks,title){
     return similarPending(tasks,title,()=>true,.69);
@@ -388,7 +405,7 @@ globalThis.ScheduleCore = (() => {
       !['continued','split_tail','emergency_paused'].includes(task.checkout_type)&&
       (task.checkout_type!=='on_time_forgot'||task.sample_corrected||task.settled_total)&&
       (task.sample_confidence==null||task.sample_confidence>=.6)&&Number.isFinite(task.actual_duration_min)&&
-      task.actual_duration_min>0&&titleSimilarity(title,task.family_title||task.title)>.69);
+      task.actual_duration_min>0&&titleSimilarity(family(title),family(task.family_title||task.title))>.69);
     if(!samples.length)return 0;
     return Math.max(5,Math.min(720,Math.round(samples.reduce((sum,task)=>sum+task.actual_duration_min,0)/samples.length)));
   }
@@ -397,6 +414,7 @@ globalThis.ScheduleCore = (() => {
       start:new Date(day).setHours(h,m,0,0),end:new Date(day).setHours(j,k,0,0)}));
   }
   function travelMinutes(from,to,depart,settings) {
+    if(settings?.quote&&from?.location&&to?.location)return settings.quote(from,to,depart);
     if(!from?.location?.trim()||!to?.location?.trim()||!settings?.graph)return 0;
     const graph=settings.graph,key=value=>value.normalize('NFKC').replace(/[\s·]+/g,'').toLowerCase();
     const building=task=>{
@@ -565,7 +583,7 @@ globalThis.ScheduleCore = (() => {
       for(const f of failures)retained.set(f.id,{...f,reason:f.reason+' 原预约保留。'});
     }
   }
-  return {minute,validTime,endOf,active,next,waterCourse,movable,compareTasks,plan,batchPlan,validateAssignments,awaitingCheckout,errand,duplicateTask,matchingTodo,historicalDuration};
+  return {minute,travelMinutes,validTime,endOf,active,next,waterCourse,movable,compareTasks,plan,batchPlan,validateAssignments,awaitingCheckout,errand,duplicateTask,matchingTodo,historicalDuration};
 })();
 </script>
 <script id="ai-order-core">
@@ -614,6 +632,21 @@ function checkPlacement(ctx,s,item,others){
   if(!item.water&&ctx.water.some(hit))return bad('非水课任务不能放进水课');
   if(ctx.water.some(b=>hit(b)&&(s<b.s||e>b.e)))return bad('任务须完整落在一节水课内');
   if([...ctx.hard,...others].some(hit))return bad(`空档不足 ${item.dur} 分钟`);
+  if(ctx.quote){
+    const anchors=[...ctx.hard,...ctx.water,...others].filter(b=>b.id&&b.id!==item.id);
+    const prev=Math.max(-Infinity,...anchors.filter(b=>b.e<=s).map(b=>b.e));
+    const next=Math.min(Infinity,...anchors.filter(b=>b.s>=e).map(b=>b.s));
+    for(const b of anchors){
+      if(b.e===prev&&s-prev<180){
+        const need=ctx.quote(b.id,item.id,prev);
+        if(s-prev<need){const at=prev+need;return bad('跨楼通勤需 '+need+' 分钟，最早 '+String(Math.floor(at/60)).padStart(2,'0')+':'+String(at%60).padStart(2,'0'));}
+      }
+      if(b.s===next&&next-e<180){
+        const need=ctx.quote(item.id,b.id,e);
+        if(next-e<need)return bad('到下一项需预留 '+need+' 分钟，请提前或另选空档');
+      }
+    }
+  }
   return{ok:true,reason:'',inWater:ctx.water.some(hit)};
 }
 /** 第一个放得下的合法空档：优先空闲槽，其次允许的水课槽 */
@@ -627,7 +660,7 @@ function canSwap(ctx,a,b,rest){
   const no={ok:false,reason:'互换后空档不足，已保留原位'};
   const tryPair=(sa,sb)=>{
     if(sa<ctx.START||sb<ctx.START)return null;
-    if(!checkPlacement(ctx,sa,a.item,rest).ok||!checkPlacement(ctx,sb,b.item,rest).ok)return null;
+    if(!checkPlacement(ctx,sa,a.item,[...rest,{id:b.item.id,s:sb,e:sb+b.item.dur}]).ok||!checkPlacement(ctx,sb,b.item,[...rest,{id:a.item.id,s:sa,e:sa+a.item.dur}]).ok)return null;
     if(overlap(sa,sa+a.item.dur,sb,sb+b.item.dur))return null;
     return{ok:true,sa,sb,reason:''};
   };
@@ -689,10 +722,10 @@ const WeeklyInsights = (() => {
   }
   // Split elapsed daytime once, even for flex work done during a water class.
   function timeSplit(windows,intervals){
-    const totals=[0,0,0,0];
+    const totals=[0,0,0,0,0];
     for(const [start,end] of windows){
       if(end<=start)continue;
-      const points=[[start,3,1],[end,3,-1]], active=[0,0,0,0];
+      const points=[[start,4,1],[end,4,-1]], active=[0,0,0,0,0];
       for(const {from,until,category} of intervals){
         const a=Math.max(from,start),b=Math.min(until,end);
         if(b>a)points.push([a,category,1],[b,category,-1]);
@@ -708,7 +741,7 @@ const WeeklyInsights = (() => {
         active[category]+=delta;
       }
     }
-    return Object.fromEntries(['fixed','study','life','free'].map((key,i)=>[key,Math.round(totals[i])]));
+    return Object.fromEntries(['fixed','study','life','protected','free'].map((key,i)=>[key,Math.round(totals[i])]));
   }
   function stateSnapshot(state,now){
     const model=state.ml_state||{}, tasks=(state.tasks||[]).filter(t=>t&&!t.cancelled);
@@ -719,8 +752,12 @@ const WeeklyInsights = (() => {
     const week=days.map(day=>({day,tasks:[]}));
     const watering=tasks.filter(t=>t.kind==='fixed'&&number(t.start)>0&&isWater(t));
     const elapsed=[];
+    const weekKey=[monday.getFullYear(),String(monday.getMonth()+1).padStart(2,'0'),String(monday.getDate()).padStart(2,'0')].join('-');
+    const archive=state.weekly_archive?.week===weekKey?state.weekly_archive:{};
+    const comparisons=[...(archive.recent||[])];
     for(const task of tasks){
       const start=number(task.start), end=endOf(task), doneAt=number(task.completedAt);
+      if(task.protected_until>task.protected_from)elapsed.push({from:task.protected_from,until:Math.min(now,task.protected_until),category:3});
       if(task.kind==='fixed'){
         if(start>0&&end>start)elapsed.push({from:start,until:Math.min(end,now),category:0});
         continue;
@@ -728,6 +765,7 @@ const WeeklyInsights = (() => {
     if(task.kind!=='flex'||!task.done||['emergency_paused','split_tail','continued'].includes(task.checkout_type))continue;
       const finished=doneAt||(start>0?end:0);
       if(finished<+monday||finished>now)continue;
+      if(task.duration_evidence==='measured')comparisons.push({title:task.family_title||task.title,budget:task.budget_min||task.duration,actual:task.actual_duration_min,at:finished});
       const ix=(new Date(finished).getDay()+6)%7;
       const actual=number(task.actual_duration_min), duration=actual>0?actual:number(task.duration);
       const from=number(task.started_at)||(start>0&&start<finished?start:finished-duration*minute);
@@ -757,7 +795,7 @@ const WeeklyInsights = (() => {
     const baseline=number(model.timed_base_msre,NaN), learned=number(model.timed_model_msre,NaN);
     return {
       meta:{week_label:label(monday)+' – '+label(dayAt(6)),today_index:todayIndex},
-      week, energy_curve:energy, time_split:timeSplit(days.map((_,i)=>[+dayAt(i,7),Math.min(now,+dayAt(i,23))]),elapsed),
+      week, archiveCounts:archive.counts||{},comparisons:comparisons.sort((a,b)=>b.at-a.at).slice(0,5), energy_curve:energy, time_split:timeSplit(days.map((_,i)=>[+dayAt(i,7),Math.min(now,+dayAt(i,23))]),elapsed),
       ml_state:{samples:round(samples),count:Math.max(0,number(model.sample_count)),bytes:new TextEncoder().encode(modelJson).length,
         energyObserved:Object.values(curve).some(value=>value!=null&&Number.isFinite(Number(value))),
         error:baseline>=0&&learned>=0?{initial:round(Math.sqrt(baseline)*100),now:round(Math.sqrt(learned)*100)}:null,
@@ -773,24 +811,24 @@ const WeeklyInsights = (() => {
   }
   function buildWeeklyInsights(s){
     const ml=s.ml_state,all=s.week.flatMap(day=>day.tasks);
-    const done=all.length,early=all.filter(t=>t.saved_min>0).length;
+    const done=all.length+Object.values(s.archiveCounts||{}).reduce((a,b)=>a+b,0),early=all.filter(t=>t.saved_min>0).length;
     const earlyMin=all.reduce((sum,t)=>sum+t.saved_min,0),water=all.filter(t=>t.water).length;
     const cold=ml.samples<10,energyPrior=cold||!ml.energyObserved;
     const summary=!done?'本周还没有完成记录，慢慢来就好。'
       :earlyMin?'这周完成 '+done+' 项，提前留出了 '+earlyMin+' 分钟自由时间。':'这周已稳稳完成 '+done+' 项。';
-    const days=s.week.map((day,i)=>({label:day.day,count:day.tasks.length,items:day.tasks,today:i===s.meta.today_index,future:i>s.meta.today_index}));
+    const days=s.week.map((day,i)=>({label:day.day,count:day.tasks.length+(s.archiveCounts?.[i]||0),archived:s.archiveCounts?.[i]||0,items:day.tasks,today:i===s.meta.today_index,future:i>s.meta.today_index}));
     const pts=s.energy_curve.map(p=>({...p,...energyTip(p.v)}));
     const peak=pts.reduce((a,p)=>p.v>a.v?p:a),trough=pts.filter(p=>p.h>=12&&p.h<=18).reduce((a,p)=>p.v<a.v?p:a);
     const mlv={...ml,cold,level:cold?'观察中':ml.samples<30?'熟悉中':'已懂你',progress:Math.min(1,ml.samples/50)};
     const ts=s.time_split, total=Object.values(ts).reduce((sum,min)=>sum+min,0);
     const share=(key,name,color)=>({key,name,color,min:ts[key],pct:total?ts[key]/total*100:0});
     const split=[share('fixed','固定日程','#B8977A'),share('study','自主学习','#C67248'),
-      share('life','生活与运动','#7FA68B'),share('free','自由留白','#EAD9B8')];
+      share('life','生活与运动','#7FA68B'),share('protected','明确保护的休息','#93BCAF'),share('free','无安排记录','#EAD9B8')];
     const tips=[energyPrior?{icon:'sprout',txt:'先观察几天，精力曲线会随你主动记录的精力变化。'}
       :{icon:'bolt',txt:'把下周最需要动脑的任务留给 '+hourLabel(peak.h)+' 前后。'}];
     if(ml.tags.contention.length)tips.push({icon:'drop',txt:ml.tags.contention[0]+'，下周可错峰。'});
     else if(earlyMin)tips.push({icon:'sprout',txt:'提前完成的时间可以继续留给自己。'});
-    return {week_label:s.meta.week_label,todayIndex:s.meta.today_index,summary,metrics:{done,early,earlyMin,water},
+    return {comparisons:s.comparisons||[],week_label:s.meta.week_label,todayIndex:s.meta.today_index,summary,metrics:{done,early,earlyMin,water},
       days,energy:{pts,peak,trough,prior:energyPrior},ml:mlv,split,tips};
   }
   return {stateSnapshot,buildWeeklyInsights};
@@ -877,11 +915,12 @@ function refreshDurationEstimates() {
 function durationNote(t) {
   const range=t?.kind==='flex'&&!t.done?durationEstimates[t.id]:null;
   if(!range||!Number.isFinite(range.mu))return '';
-  return `<div class="sm interval-note">约 ${h(range.min_duration)}–${h(range.max_duration)} 分 · 核心 ${h(range.mu)} 分
+  return `<div class="sm interval-note">约 ${h(range.min_duration)}–${h(range.max_duration)} 分 · 核心 ${h(range.mu)} 分${Number.isFinite(range.learned_percent)?(range.learned_percent?" · 个人模型权重 "+range.learned_percent+"%":" · 按预估用时"):""}
     ${t.planning_buffer_min>0?`<span class="elastic-note">可弹性多留 ${h(t.planning_buffer_min)} 分</span>`:''}</div>`;
 }
 let cur = 0;
-function selectTab(index) {
+function selectTab(index,section) {
+  if(section)switchSection(index,section);
   const openingChat=index===1&&cur!==1;
   cur = index;
   document.querySelectorAll('.tab').forEach((el,i) => el.classList.toggle('on',i===index));
@@ -1015,7 +1054,7 @@ function request(action, data = {}, options = {}) {
   if (!native) {toast('请在安卓应用中使用此功能'); return false;}
   if (pending) {toast('已有 AI 请求处理中'); return false;}
   refreshStatus();
-  if(action!=='test'&&action!=='universal_image'&&!aiStatus.configured){toast('请先在设置中配置 AI 模型');return false;}
+  if(action!=='chat'&&action!=='test'&&action!=='universal_image'&&!aiStatus.configured){toast('请先在设置中配置 AI 模型');return false;}
   const id = options.id || uid();
   pending = {id, action, ...options};
   try {
@@ -1296,16 +1335,17 @@ function setHour(h){
   const mk=$('#mk'),md=$('#md');if(!mk)return;mk.setAttribute('x1',ex(h));mk.setAttribute('x2',ex(h));md.setAttribute('cx',ex(h));md.setAttribute('cy',ey(p.v));
   $('#weeklyEnergyTip').innerHTML=`<b>${fmtH(h)} · ${p.v}/10 · ${p.lv}</b><br>${p.txt}`;
 }
-const dayHtml=i=>{const d=INS.days[i];return d.future?'<div class="r"><b>这一天还没到</b><span>先留白，到时再安排</span></div>':d.count?d.items.map(t=>`<div class="r"><b>${h(t.title)}${t.saved_min?`<i class="tg e">提前 ${t.saved_min} 分</i>`:''}${t.water?'<i class="tg w">水课</i>':''}</b><span>${t.min} 分钟</span></div>`).join(''):'<div class="r"><b>这一天很安静</b><span>休息也是节奏的一部分</span></div>'};
+const dayHtml=i=>{const d=INS.days[i];return d.future?'<div class="r"><b>这一天还没到</b><span>先留白，到时再安排</span></div>':d.count?(d.archived?'<p>归档完成 '+d.archived+' 项</p>':'')+d.items.map(t=>`<div class="r"><b>${h(t.title)}${t.saved_min?`<i class="tg e">提前 ${t.saved_min} 分</i>`:''}${t.water?'<i class="tg w">水课</i>':''}</b><span>${t.min} 分钟</span></div>`).join(''):'<div class="r"><b>这一天很安静</b><span>暂无完成记录</span></div>'};
 function tab1(){
   const m=INS.metrics,mx=Math.max(1,...INS.days.map(d=>d.count));
   return `<div class="card sum"><div class="wl">${ic('spark')} 本周小结 · ${INS.week_label}</div><div class="big">${INS.summary}</div></div>
+  <div class="card"><h3>最近同类任务 · 预算与实测</h3>${INS.comparisons.length?INS.comparisons.map(r=>'<p>'+h(r.title)+' · 预计 '+h(r.budget)+' 分钟 / 实际 '+h(Math.round(r.actual))+' 分钟</p>').join(''):'有计时或补填实际用时后显示'}</div>
   <div class="mx"><div class="m"><div class="ci">${ic('check')}</div><b >${m.done}<i>项</i></b><div class="t">本周完成</div><div class="s">含 ${m.early} 项提前完成的待办</div></div>
    <div class="m a"><div class="ci">${ic('sun')}</div><b >+${m.earlyMin}<i>分钟</i></b><div class="t">早鸟自由时间</div><div class="s">提前完成不加塞，守住休息</div></div>
    <div class="m g"><div class="ci">${ic('drop')}</div><b >${m.water}<i>项</i></b><div class="t">水课顺手清空</div><div class="s">低负荷课程碎片已盘活</div></div></div>
   <div class="card"><h3>${ic('chart')} 7 日完成节奏</h3><div class="wk" id="weeklyBars">${INS.days.map((d,i)=>`<button class="wd ${d.count?'':'zero'} ${d.future?'fut':''} ${d.today?'today':''} ${i===selDay?'sel':''}" aria-label="周${d.label}完成 ${d.count} 项" aria-pressed="${i===selDay}" data-weekly-day="${i}"><span class="n">${d.count||''}</span><div class="bar" style="height:${d.count?18+d.count/mx*56:8}px"></div><label>${d.label}</label></button>`).join('')}</div><div class="dd" id="weeklyDay">${dayHtml(selDay)}</div></div>
   <div class="card"><h3>${ic('pie')} 本周时间去哪了</h3><div class="stack" aria-label="在 07:00–23:00 的时间分布">${INS.split.map(s=>`<i style="background:${s.color};width:${Math.round(s.pct)}%"></i>`).join('')}</div>
-   <div class="lg">${INS.split.map(s=>`<div><i style="background:${s.color}"></i>${s.name}<span>${(s.min/60).toFixed(1)}h · ${Math.round(s.pct)}%</span></div>`).join('')}</div><div class="note">统计本周已过的 07:00–23:00；水课内工作归入固定时段，留白含未记录时间。</div></div>
+   <div class="lg">${INS.split.map(s=>`<div><i style="background:${s.color}"></i>${s.name}<span>${(s.min/60).toFixed(1)}h · ${Math.round(s.pct)}%</span></div>`).join('')}</div><div class="note">统计本周已过的 07:00–23:00；水课内工作归入固定时段，无安排记录包括漏记时段。</div></div>
   <div class="card"><h3>${ic('sprout')} 下周的贴心小建议</h3>${INS.tips.map(t=>`<div class="tip"><div class="ci">${ic(t.icon)}</div><div>${h(t.txt)}</div></div>`).join('')}</div>`;
 }
 function tab2(){
@@ -1475,7 +1515,7 @@ function checkout(id,choice) {
   if(choice==='duration_feedback'){
     const next=S.tasks.filter(x=>x.id!==id&&!x.done&&!x.cancelled&&x.chain_state!=='locked'&&C.validTime(x.start)&&C.endOf(x)>now()).sort((a,b)=>a.start-b.start)[0];
     const task=h(id);
-    openSheet(`<h3>这次预留的时间合适吗？</h3><div class="row wrap">
+    openSheet(`<h3>这次预留的时间合适吗？</h3><p>前段累计 ${Number(t.accumulated_min||0)} 分钟（已记录实测 ${Number(t.accumulated_measured_min||0)} 分钟）</p><label>本段实际约多少分钟（可留空）<input id="segmentMinutes" type="number" min="1" max="10080" inputmode="numeric"></label><div class="row wrap">
       <button class="btn s" data-checkout="just_right" data-task="${task}">刚刚好，已做完</button>
       <button class="btn s" data-checkout="too_long" data-task="${task}">预留过长，已做完</button>
       <button class="btn s p" data-checkout="need_more" data-task="${task}">还没做完，另找空档续做</button>
@@ -1497,7 +1537,9 @@ function checkout(id,choice) {
     }
   }
   const selected=choice==='commit_tail'?'split_tail':choice;
-  if(intelligence('checkout',{id,choice:selected},['on_time_forgot','split_tail','need_more'].includes(selected)?'':'已记录结账')){
+  const field=$('#segmentMinutes');
+  if(field&&!field.checkValidity()){field.reportValidity();return;}
+  if(intelligence('checkout',{id,choice:selected,minutes:Number(field?.value||0)},['on_time_forgot','split_tail','need_more'].includes(selected)?'':'已记录结账')){
     closeSheet();
     if(selected==='on_time_forgot')showDurationCorrection(id);
     if(selected==='need_more')notifyContinuation(id,'已留出续做任务');
@@ -1628,7 +1670,7 @@ function confirmMicro(choice) {
   if(choice==='capsule'&&!S.capsules.items.length)return toast('暂无信息胶囊，请先去胶囊与设置整理');
   if(choice==='delay'&&!postpone(offer.delayed,10,true))return;
   dismissMicro();
-  if(choice==='capsule'){selectTab(3);$('#capsuleCards')?.scrollIntoView({block:'start'});}
+  if(choice==='capsule'){selectTab(3,'reading');$('#capsuleCards')?.scrollIntoView({block:'start'});}
   if(choice==='pure_rest'||choice==='delay')toast('开始休息 10 分钟');
   if(native?.intelligence)intelligence('micro_vote',{id:offer.id,accepted:choice!=='skip',arm:choice==='delay'?'pure_rest':choice==='skip'?undefined:choice});
 }
@@ -1882,8 +1924,18 @@ function decideConfirmation(button){
 }
 
 const actionSelections=new Map(), duplicateChoices=new Map();
+function taskAdvice(title,deadline){
+  if(native?.taskAdvice){
+    const result=JSON.parse(native.taskAdvice(title,typeof deadline==='number'?localInput(deadline):deadline||''));
+    if(!Number.isFinite(result.minutes))throw Error('未能读取任务估时，请重试');
+    return result;
+  }
+  const match=C.matchingTodo(S.tasks,{kind:'flex',title,deadline});
+  const minutes=C.historicalDuration(S.tasks,title);
+  return {match:match?.id,minutes:minutes||90,source:minutes?'参考同类记录':'默认 90 分钟',count:minutes?1:0};
+}
 function actionDuplicate(action){
-  return action?.type==='create_task'?C.matchingTodo(S.tasks,action.params):null;
+  return action?.type==='create_task'?find(taskAdvice(action.params.title,action.params.deadline).match):null;
 }
 function duplicateChoice(messageId,index,task){
   const choice=duplicateChoices.get(messageId)?.get(index);
@@ -1918,6 +1970,22 @@ function setRenderedDuplicate(button,index,choice){
   box.dispatchEvent(new Event('change',{bubbles:true}));
   renderChat();
 }
+function proposalContext(action){
+  const p=action.params||{},old=p.task_id&&find(p.task_id);
+  if(!['update_task','create_task'].includes(action.type))return '';
+  const parts=[];
+  if(old)parts.push('原安排 · '+(old.start?dateLabel(old.start)+' '+clock(old.start)+'–'+clock(C.endOf(old)):'未安排')+(old.location?' · '+old.location:''));
+  if(p.location)parts.push('新地点 · '+p.location);
+  if(p.start&&p.end){
+    const start=timeOf(p.start),end=timeOf(p.end);
+    const near=S.tasks.filter(t=>t.id!==p.task_id&&!t.done&&!t.cancelled&&t.start&&localInput(t.start).slice(0,10)===localInput(start).slice(0,10));
+    const prev=near.filter(t=>C.endOf(t)<=start).sort((a,b)=>C.endOf(b)-C.endOf(a))[0];
+    const next=near.filter(t=>t.start>=end).sort((a,b)=>a.start-b.start)[0];
+    if(prev)parts.push('前 · '+prev.title+' '+clock(C.endOf(prev))+' 结束');
+    if(next)parts.push('后 · '+next.title+' '+clock(next.start)+' 开始');
+  }
+  return parts.length?'<small class="proposal-diff">'+parts.map(x=>h(x)).join('<br>')+'</small>':'';
+}
 function actionCard(message){
   if(!message.actions?.length)return message.actions_applied?'<span class="badge">已执行 '+h(message.actions_applied)+' 项</span>':'';
   const values=actionSelections.get(message.id)||new Set(message.actions.flatMap((action,index)=>action.default_selected===false?[]:[index]));
@@ -1944,7 +2012,7 @@ function actionCard(message){
       if(match)return duplicateActionRow(message,action,index,match,values.has(index));
       const detail=describe(action);
       return '<label class="row"><input type="checkbox" data-action-choice="'+index+'" '+(values.has(index)?'checked':'')+
-        '><span>'+h(action.summary)+(detail?'<br><small class="sm">'+h(detail)+'</small>':'')+'</span></label>';
+        '><span>'+h(action.summary)+(detail?'<br><small class="sm">'+h(detail)+'</small>':'')+proposalContext(action)+'</span></label>';
     }).join('')+
     '<button class="btn p s" data-execute-actions="'+h(message.id)+'">✅ 确认执行</button> <button class="btn s" data-ignore-actions="'+h(message.id)+'">忽略</button></article>';
 }
@@ -2048,7 +2116,7 @@ function renderChat() {
   const confirmations=(S.pending_confirmations||[]).filter(row=>!row.status);
   const tab=$('#nav [data-i="1"]');
   if(tab){tab.classList.toggle('has-pending',confirmations.length>0);tab.setAttribute('aria-label',confirmations.length?'AI 管家，有待确认事项':'AI 管家');}
-  const status=!native?'桌面演示':aiStatus.configured?'当前模型：'+[aiStatus.model,pending?'请求处理中':'已配置'].filter(Boolean).join(' · '):'请在设置中配置 AI 模型';
+  const status=!native?'桌面演示':aiStatus.configured?'当前模型：'+[aiStatus.model,pending?'请求处理中':'已配置'].filter(Boolean).join(' · '):'本机可用 · 试试“精力调到6分”或“设07:25闹钟”';
   const model=$('#chatModel');
   if(model.textContent!==status)model.textContent=status;
   const list=$('#chatMessages');
@@ -2234,7 +2302,7 @@ window.nativeAiResult = event => {
       if (mutate(state => {
         state.capsules.items=batch;
         record(state,'capsules_generated',{count:batch.length});
-      },'已更新 '+batch.length+' 张信息胶囊')) selectTab(3);
+      },'已更新 '+batch.length+' 张信息胶囊')) selectTab(3,'reading');
     } else if (requestInfo.action==='review_split') {
       previewReview(requestInfo.id,result);
     } else if (requestInfo.action==='plan') {
@@ -2382,6 +2450,50 @@ function previewReview(id,proposal) {
   $('#skipReview').onclick=()=>{if(intelligence('review_batch_decline',{id}))closeSheet();};
   $('#addReview').onclick=()=>{if(intelligence('review_add',{id,proposal},'已加入四轮复习'))closeSheet();};
 }
+const sections={
+  2:{todos:'待办备忘',week:'本周课表',routes:'校园路线'},
+  3:{reading:'胶囊与画像',tools:'设置与工具'}
+};
+const selectedSection={2:'todos',3:'reading'};
+try{
+  const saved=localStorage.getItem('shunshi.planSection');
+  if(Object.keys(sections[2]).includes(saved))selectedSection[2]=saved;
+}catch{}
+function switchSection(tab,key){
+  if(!Object.keys(sections[tab]).includes(key))return;
+  selectedSection[tab]=key;
+  if(tab===2)try{localStorage.setItem('shunshi.planSection',key);}catch{}
+  const host=$('#t'+tab);
+  host.querySelectorAll('[data-section]').forEach(b=>{
+    const on=b.dataset.section===key;
+    b.classList.toggle('on',on);
+    b.setAttribute('aria-pressed',String(on));
+  });
+  host.querySelectorAll('[data-panel]').forEach(p=>p.hidden=p.dataset.panel!==key);
+  if(cur===tab)$('main').scrollTop=0;
+}
+function renderSections(tab,panels){
+  const host=$('#t'+tab),active=selectedSection[tab];
+  const open=[...host.querySelectorAll('details[id][open]')].map(el=>el.id);
+  const keys=Object.keys(sections[tab]);
+  const buttons=keys.map(key=>'<button class="'+(key===active?'on':'')+'" data-section="'+key+'" aria-controls="pane-'+key+'" aria-pressed="'+(key===active)+'">'+sections[tab][key]+'</button>');
+  host.innerHTML='<div class="seg page-switch" role="group" aria-label="'+(tab===2?'课表与链':'胶囊与设置')+'">'+buttons.join('')+'</div>'+
+    keys.map(key=>'<section id="pane-'+key+'" data-panel="'+key+'" '+(key===active?'':'hidden')+'>'+panels[key]+'</section>').join('');
+  for(const id of open){const detail=host.querySelector('#'+id);if(detail)detail.open=true;}
+}
+function otherDates(){
+  const today=localInput(now()).slice(0,10);
+  const rows=S.tasks.filter(t=>t.kind==='fixed'&&!t.cancelled&&C.validTime(t.start)&&localInput(t.start).slice(0,10)!==today)
+    .sort((a,b)=>a.start-b.start);
+  const dates=[...new Set(rows.map(t=>localInput(t.start).slice(0,10)))];
+  const options=dates.map(day=>'<button class="btn s" data-view-day="'+day+'">'+day+'</button>').join('');
+  return '<details id="otherDates"><summary>其他日期日程</summary><div class="row wrap">'+(options||'暂无其他日期的固定日程')+'</div></details>';
+}
+function viewDay(day){
+  const rows=S.tasks.filter(t=>t.kind==='fixed'&&!t.cancelled&&C.validTime(t.start)&&localInput(t.start).startsWith(day))
+    .sort((a,b)=>a.start-b.start);
+  openSheet('<h3>'+h(day)+' · 固定日程</h3>'+rows.map(t=>'<p><button class="btn" data-edit="'+h(t.id)+'">'+clock(t.start)+'–'+clock(C.endOf(t))+' · '+h(t.title)+'</button></p>').join(''));
+}
 function renderPlan() {
   const start = new Date(weekStart(now())), days = ['一','二','三','四','五','六','日'];
   const week = days.map((_,i) => {
@@ -2394,16 +2506,20 @@ function renderPlan() {
       && (new Date(t.start).getHours()<12?0:new Date(t.start).getHours()<18?1:2)===row).sort((a,b)=>a.start-b.start);
     return `<div class="wk-cell">${tasks.map(t=>`<button class="course${t.water_friendly||t.focus_level==='water'?' water':''}" data-edit="${h(t.id)}"><time>${clock(t.start)}</time>${h(t.title)}</button>`).join('')}</div>`;
   }).join('')).join('');
-  $('#t2').innerHTML = `<div class="card"><h3>本周课表</h3><div class="wk-scroll"><div class="wk"><div class="h"></div>${days.map(d=>`<div class="h">周${d}</div>`).join('')}${grid}</div></div>
+  renderSections(2,{
+    todos:allTodos(),
+    week:`<div class="card"><h3>本周课表</h3><div class="wk-scroll"><div class="wk"><div class="h"></div>${days.map(d=>`<div class="h">周${d}</div>`).join('')}${grid}</div></div>
     <p class="sm"><span class="badge">水课</span> 淡绿课程为水课 · 可左右滑动</p>
     <div class="row wrap"><button class="btn s" data-new>＋ 添加日程</button><button class="btn s" data-plan="local">按截止本地重排</button>${native?'<button class="btn s" data-plan="review">生成复习计划</button>':''}</div></div>
-    ${campusMap()}
     ${fixedSchedule()}
-    ${allTodos()}
+    ${otherDates()}`,
+    routes:`${campusMap()}
+    <details id="chainList"><summary>关联任务链 · ${S.chains.length}</summary>
     ${S.chains.map(ch=>`<div class="card"><h3>${h(ch.title)}</h3>${ch.deadline||ch.deadline_days?`<div class="sm">截止 ${ch.deadline?dateLabel(ch.deadline)+' '+clock(ch.deadline):h(ch.deadline_days)+' 天内'}</div>`:''}
-      ${chainSteps(ch.steps)}<div class="bar"><i style="width:${ch.steps.filter(s=>s.state==='done').length/Math.max(1,ch.steps.length)*100}%"></i></div></div>`).join('')}
-    <details><summary>📖 个人黑话词典</summary>${S.slang_dict.map(d=>`<p><span class="badge r">${h(d.term)}</span> ${h(d.meaning)}</p>`).join('')}
-      <button class="btn s" data-slang>添加或更新黑话</button></details>`;
+      ${chainSteps(ch.steps)}<div class="bar"><i style="width:${ch.steps.filter(s=>s.state==='done').length/Math.max(1,ch.steps.length)*100}%"></i></div></div>`).join('')}</details>
+    <details id="personalTerms"><summary>个人语义词典</summary>${S.slang_dict.map(d=>`<p><span class="badge r">${h(d.term)}</span> ${h(d.meaning)}</p>`).join('')}
+      <button class="btn s" data-slang>添加或更新黑话</button></details>`
+  });
 }
 function editSlang() {
   openSheet(`<h3>个人黑话</h3><form id="slangForm"><p><input name="term" maxlength="80" placeholder="关键词" required></p><textarea name="meaning" maxlength="500" rows="3" placeholder="对你来说是什么意思" required></textarea>
@@ -2460,7 +2576,7 @@ function openQuotaEditor(id){
       max_per_day:Number(fields.max.value),weekday_window:fields.weekday.value.trim(),weekend_window:fields.weekend.value.trim(),
       outdoor:fields.outdoor.checked,avoid_rain:fields.rain.checked,deadline:fields.deadline.value||null};
     if(id)goal.goal_id=id;
-    if(intelligence('quota_save',{goal},'已保存计次目标')){closeSheet();selectTab(2);}
+    if(intelligence('quota_save',{goal},'已保存计次目标')){closeSheet();selectTab(2,'todos');}
   };
 }
 function changeSeriesLocation(id){
@@ -2519,7 +2635,7 @@ function allTodos(){
     :todoFilter==='scheduled'?!t.done&&C.validTime(t.start):!S.meta.hide_completed||!t.done));
   const goals=quotaCards();
   return `<section class="card todo-panel" id="allTodos"><h3>📝 待办备忘区</h3>
-    <div class="row wrap" style="margin-bottom:8px"><button class="btn s" data-new-todo>＋ 记一条待办</button>
+    <div class="row wrap" style="margin-bottom:8px"><button class="btn s" data-new-todo>＋ 记待办</button>
       <button class="btn p s" data-plan="ai">AI 一键重排</button></div>
     <div class="row wrap">${Object.entries(filters).map(([key,label])=>`<button class="btn s ${todoFilter===key?'p':''}" data-todo-filter="${key}" aria-pressed="${todoFilter===key}">${label}</button>`).join('')}</div>
     <label class="row" style="margin:8px 0"><input id="hideCompleted" type="checkbox" style="flex:none" ${S.meta.hide_completed?'checked':''}> 自动折叠已完成</label>
@@ -2539,7 +2655,7 @@ function showTodo(id){
     todoFilter=target.done?'done':'all';
     todoLimit=Math.max(30,S.tasks.length);
   }
-  selectTab(2);
+  selectTab(2,fixed?'week':'todos');
   const panel=$(fixed?'#fixedSchedule':'#allTodos');
   const row=[...panel.querySelectorAll('[data-task-row]')].find(node=>node.dataset.taskRow===id);
   const quota=[...panel.querySelectorAll('[data-quota-card]')].find(node=>node.dataset.quotaCard===target.quota_goal_id);
@@ -2754,15 +2870,16 @@ function editTask(id, message, newTodo=false) {
     const title = fields.title.value.trim(), kind = fields.kind.value;
     const start = timeOf(fields.start.value), explicitEnd = timeOf(fields.end.value), deadline = timeOf(fields.deadline.value);
     const auto=kind==='flex'&&+fields.duration.value===0;
-    const learned=auto?C.historicalDuration(S.tasks,title):0;
+    const advice=kind==='flex'?taskAdvice(title,deadline):{};
+    const learned=auto?advice.minutes:0;
     const duration = explicitEnd && start ? (explicitEnd-start)/C.minute : auto?(learned||90):+fields.duration.value;
-    const durationNotice=auto?(learned?'已按同类历史用时估算 · '+learned+' 分钟':'已按默认 90 分钟估算'):'';
+    const durationNotice=auto?advice.source:"手填";
     const end = start ? explicitEnd || start+duration*C.minute : null;
     if (!title || !Number.isInteger(duration) || kind==='fixed'&&!start || fields.start.value&&!start || fields.end.value&&(!start||!explicitEnd)
       || fields.deadline.value&&!deadline || duration<5 || duration>720 || deadline&&end&&end>deadline) {
       return toast('请检查标题、起止时间、截止和用时');
     }
-    const proposed={title,kind,start,end,duration,deadline,priority:+fields.priority.value,
+    const proposed={title,kind,start,end,duration,duration_source:auto?(advice.count?"learned":"default"):"explicit",budget_min:duration,deadline,priority:+fields.priority.value,
       note:fields.note.value.trim(),location:fields.location.value.trim(),starter_2min:fields.starter.value.trim(),
       commute_min:+fields.travel.value,outdoor:fields.outside.checked,indoor_alt:fields.indoor.value.trim()};
     Object.assign(proposed,d?taskDetailsFrom(d):t&&(t.place_type||t.needs_travel!=null)&&t.location===proposed.location
@@ -2799,7 +2916,7 @@ function editTask(id, message, newTodo=false) {
       return ok;
     };
     const suggestion=message?.duplicate, suggested=suggestion&&find(suggestion.matched_task_id);
-    const existing=!id&&(kind==='flex'||suggested)?((suggested&&!suggested.done&&suggested.kind==='flex')?suggested:C.duplicateTask(S.tasks,title)):null;
+    const existing=!id&&kind==="flex"?find(advice.match):null;
     if(existing){askDuplicate(existing,proposed,message,suggested===existing?suggestion:null,saveNew);return;}
     API_HOOKS.onSaveTask(saveNew);
   };
@@ -2816,7 +2933,7 @@ function consumeDraft(state,message){
 function askDuplicate(existing,proposed,message,suggestion,saveNew){
   const extra=suggestion?.suggested_extra_min>0?suggestion.suggested_extra_min:proposed.duration;
   const choices=[['duplicate','① 重复了 · 跳看原任务'],['extend_duration','② 原任务加 '+extra+' 分钟'],['split_session','③ 另开新时段继续做']];
-  openSheet(`<h3>已有相似的待办</h3><p><b>${h(existing.title)}</b> · ${h(existing.duration)} 分钟</p>
+  openSheet(`<h3>已有相似的待办</h3><p class="sm">仅提示未开始的普通待办；分次标识一致，同有或同无截止且相差不超过两天，标题相似度超过 0.69。</p><p><b>${h(existing.title)}</b> · ${h(existing.duration)} 分钟</p>
     ${suggestion?.reason?`<p class="sm">${h(suggestion.reason)}</p>`:''}
     <div class="row wrap">${choices.map(([key,label])=>`<button class="btn s ${suggestion?.status===key?'p':''}" data-duplicate-choice="${key}">${label}${suggestion?.status===key?' · 建议':''}</button>`).join('')}</div>
     <div class="row sheet-actions"><button class="btn s" data-close>取消</button></div>`);
@@ -2848,7 +2965,20 @@ function askDuplicate(existing,proposed,message,suggestion,saveNew){
   };
 }
 const rejectedSlots=new Map();
-const planTravel=state=>({graph:state.campus_graph,aliases:state.location_aliases,weather:state.weather_cache,now:now(),breakMinutes:Math.max(10,state.prefs.breakMinutes)});
+function quoteReader(){
+  if(!native?.travelQuote)return null;
+  const cache=new Map(), endpoint=t=>JSON.stringify({title:t.title,location:t.location,done:t.done,map_excluded_location:t.map_excluded_location});
+  return (from,to,depart)=>{
+    const a=endpoint(from),b=endpoint(to),key=JSON.stringify([a,b,Math.floor(depart/60000)]);
+    if(!cache.has(key)){
+      const value=native.travelQuote(a,b,depart);
+      if(value<0)throw Error('无法读取通勤报价，请重新打开排程');
+      cache.set(key,value);
+    }
+    return cache.get(key);
+  };
+}
+const planTravel=state=>({quote:quoteReader(),graph:state.campus_graph,aliases:state.location_aliases,weather:state.weather_cache,now:now(),breakMinutes:Math.max(10,state.prefs.breakMinutes)});
 function rejectSlot(id,start,end){
   if(!C.validTime(start)||!C.validTime(end))return;
   const rejected=rejectedSlots.get(id)||[];
@@ -2986,61 +3116,67 @@ document.addEventListener('click',e=>{
 function renderStore() {
   const remembered=S.user_preferences||[], memoryOpen=$('#butlerMemory')?.open, modeOpen=$('#sceneModes')?.open;
   const existing = $('#qi')?.value || '';
-  const capsuleCards = S.capsules.items.map(card => `<div class="card"><div class="row sp"><b>${h(card.title)}</b>
+  const capsuleCards = S.capsules.items.slice(0,3).map(card => `<div class="card"><div class="row sp"><b>${h(card.title)}</b>
     <button class="btn s" data-delete-capsule="${h(card.id)}" aria-label="删除 ${h(card.title)}">删除</button></div>
     ${card.summary?`<p>${h(card.summary)}</p>`:`<div class="sm">${h(card.status)}</div>`}
     <span class="badge">${h(card.type||'文字短卡')}</span></div>`).join('');
-  $('#t3').innerHTML = `<div class="card"><button class="btn p" data-weekly-open>📊 我的节奏画像 / 顺时周报</button></div>
+  renderSections(3,{
+    reading:`<div class="card"><button class="btn p" data-weekly-open>📊 我的节奏画像 / 顺时周报</button></div>
     <div class="row sp heading" id="capsuleCards"><h3>防沉迷信息胶囊</h3><button class="btn p s" data-capsule-rss>从 RSS 整理</button></div>
     ${native?`<div class="row wrap"><button class="btn s" data-native="capsuleTopics">我的兴趣标签</button> <button class="btn s" data-capsule>粘贴材料</button>
       <span class="sm">${h((S.capsules.topics||[]).join(' · '))}</span></div>`:''}
+    ${native?'<label>每日自动整理时间 <input id="capsuleWindow" type="text" placeholder="HH:mm" maxlength="5" aria-label="每日整理时间，24 小时制" value="'+h((S.capsules.auto_window||'').slice(0,5))+'"></label><button class="btn s" data-window-save>保存时间</button> <button class="btn s" data-window-off>关闭自动整理</button>':''}
     ${capsuleCards||'<p class="sm">暂无信息胶囊</p>'}
-    <div class="sm" style="margin:-4px 4px 12px">⏱ ${S.capsules.auto_window?h('每日自动整理 '+S.capsules.auto_window):'同意 3 次后生成时段建议'}</div>
+    <div class="sm" style="margin:-4px 4px 12px">⏱ ${S.capsules.auto_window?h('每日自动整理 '+S.capsules.auto_window):'自动整理已关闭'}</div>
     <div class="card"><h3>${ico('memo')} 决心语录本</h3>${S.quotes.map(q=>`<div class="q">${h(q)}</div>`).join('')}
-    <form class="row" id="quoteForm" style="margin-top:8px"><input id="qi" maxlength="300" placeholder="写下你的决心…" aria-label="决心语录"><button class="btn p">收藏</button></form></div>
-    <div class="card"><h3>${ico('phone')} OPPO 桌面小组件预览</h3>${widgetHTML()}</div>
-    ${!native?'<button class="btn" data-native="export">导出备份</button>':''}
-    <details><summary>🧾 事件日志（event_log · ${S.event_log.length}）</summary><pre id="lg"></pre></details>
-    ${native?`<div class="card"><h3>原生设置</h3>
-      <section class="settings-group" aria-labelledby="settingsAi">
-        <h4 id="settingsAi">AI 模型与连接</h4>
+    <form class="row" id="quoteForm" style="margin-top:8px"><input id="qi" maxlength="300" placeholder="写下你的决心…" aria-label="决心语录"><button class="btn p">收藏</button></form></div>`,
+    tools:`${native?`<section class="card settings-group" aria-labelledby="settingsAi">
+        <h3 id="settingsAi">模型与地图</h3>
         <p class="sm">${aiStatus.configured?h(aiStatus.model)+' · 已配置':'AI 模型尚未配置'}</p>
         <div class="settings-actions"><button class="btn s p" data-native="ai">${ico('gear')} AI 模型配置</button>
           <button class="btn s" data-native="aihelp" aria-label="AI 模型配置教程">AI 配置教程</button>
           <button class="btn s" data-native="test">测试连接</button>
           ${pending?`<button class="btn s" data-native="cancel">取消 AI 请求</button>`:''}
         </div>
-      </section>
-      <section class="settings-group" aria-labelledby="settingsPermissions">
-        <h4 id="settingsPermissions">权限与桌面卡片</h4>
-        <p class="sm">${h(widgetNote||nativeStatus.pinMessage||(nativeStatus.widgets?'已添加 '+nativeStatus.widgets+' 张桌面卡片':'可从 OPPO 桌面插件入口添加'))}</p>
-        <div class="settings-actions"><button class="btn s" data-native="pin">添加 OPPO 小组件</button><button class="btn s" data-native="diagnostics">诊断小组件</button></div>
-        <p class="sm">${nativeStatus.notifications?'通知已开启':'通知未开启'} · ${nativeStatus.exact?'精确闹钟已授权':'精确闹钟未授权'}</p>
-        <div class="settings-actions"><button class="btn s" data-native="notifications">通知权限</button><button class="btn s" data-native="exact">精确闹钟权限</button></div>
-      </section>
-      <section class="settings-group" aria-labelledby="settingsLocation">
-        <h4 id="settingsLocation">位置、天气与地图</h4>
         <p class="sm">粗略位置信息用于 Open-Meteo 天气。${S.weather_cache?.updated_at?'最近更新 '+clock(S.weather_cache.updated_at):''}</p>
         <div class="settings-actions"><button class="btn s settings-wide" data-native="weather">授权粗略定位</button>
           <button class="btn s" data-native="campus">高德地图配置</button><button class="btn s" data-native="maphelp" aria-label="高德地图配置教程">地图配置教程</button>
         </div>
+      </section>`:''}
+      <section class="card settings-group" aria-labelledby="settingsPermissions">
+        <h3 id="settingsPermissions">提醒与桌面卡片</h3>
+        ${native?`
+        <p class="sm">${nativeStatus.notifications?'通知已开启':'通知未开启'} · ${nativeStatus.exact?'精确闹钟已授权':'精确闹钟未授权'}</p>
+        <div class="settings-actions"><button class="btn s" data-native="notifications">通知权限</button><button class="btn s" data-native="exact">精确闹钟权限</button></div>
+        <p class="sm">${h(widgetNote||nativeStatus.pinMessage||(nativeStatus.widgets?'已添加 '+nativeStatus.widgets+' 张桌面卡片':'可从 OPPO 桌面插件入口添加'))}</p>
+        <div class="settings-actions"><button class="btn s" data-native="pin">添加 OPPO 小组件</button><button class="btn s" data-native="diagnostics">诊断小组件</button></div>`:''}
+        <details id="widgetPreview"><summary>OPPO 桌面小组件预览</summary>${widgetHTML()}</details>
       </section>
-      <section class="settings-group" aria-labelledby="settingsData">
-        <h4 id="settingsData">数据备份与排障工具</h4>
-        <div class="settings-actions"><button class="btn s" data-native="export">导出 JSON 备份</button><button class="btn s" data-native="rss">RSS 订阅源</button>
-          <button class="btn s p settings-wide" data-native="diagnosticsReport">📋 弹全量排障日志</button>
-          <button class="btn s settings-wide" data-native="diagnosticsExport">📤 导出排障日志与全量数据</button>
-        </div>
-      </section></div>
+      <section class="card settings-group" aria-labelledby="settingsData">
+        <h3 id="settingsData">数据与个人偏好</h3>
+        ${native?`
+        <div class="settings-actions"><button class="btn s" data-native="export">导出 JSON 备份</button><button class="btn s" data-native="rss">RSS 订阅源</button></div>
+      <details id="butlerMemory" ${memoryOpen?'open':''}><summary>管家已记住 ${remembered.length} 条偏好</summary>
+      ${remembered.map(text=>`<div class="row sp wrap"><span class="sm">${h(text)}</span><button class="btn s" data-delete-preference="${h(text)}">删除</button></div>`).join('')||'<p class="sm">暂无已确认偏好</p>'}</details>`:''}
+    ${!native?'<button class="btn" data-native="export">导出备份</button>':''}
+    <details id="sceneModes" ${modeOpen?'open':''}><summary>场景模式 · ${h(modes[S.meta.mode]||'常规')}</summary>
+    <div class="row wrap" role="group" aria-label="场景模式">${Object.entries(modes).map(([mode,label])=>
+      `<button class="btn s ${S.meta.mode===mode?'p':''}" data-scene-mode="${mode}" aria-pressed="${S.meta.mode===mode}">${label}</button>`).join('')}</div></details>
+      </section>
+      <details id="advancedTools" class="card settings-group" aria-labelledby="settingsAdvanced">
+        <summary id="settingsAdvanced">高级与排障</summary>
+        ${native?`
       <div class="card"><h3>🎯 比赛演示与数据导出</h3>
       <p class="sm">${native.isCompetitionDemo?.()?'正在使用仿真数据。可在今日查看预测，去课表看路线，在管家确认地点。':'使用匿名样本体验排程和校园路线。演示结束可一键还原。'}</p>
       <div class="row wrap"><button class="btn s p" data-native="sandbox">${native.isCompetitionDemo?.()?'还原我的真实数据':'一键开启演示沙盒'}</button>
       <button class="btn s" data-native="csv">导出实验数据 CSV</button></div></div>
-      <details class="card" id="butlerMemory" ${memoryOpen?'open':''}><summary>管家已记住 ${remembered.length} 条偏好</summary>
-      ${remembered.map(text=>`<div class="row sp wrap"><span class="sm">${h(text)}</span><button class="btn s" data-delete-preference="${h(text)}">删除</button></div>`).join('')||'<p class="sm">暂无已确认偏好</p>'}</details>`:''}
-    <details class="card" id="sceneModes" ${modeOpen?'open':''}><summary>场景模式 · ${h(modes[S.meta.mode]||'常规')}</summary>
-    <div class="row wrap" role="group" aria-label="场景模式">${Object.entries(modes).map(([mode,label])=>
-      `<button class="btn s ${S.meta.mode===mode?'p':''}" data-scene-mode="${mode}" aria-pressed="${S.meta.mode===mode}">${label}</button>`).join('')}</div></details>`;
+        <div class="settings-actions">
+          <button class="btn s p settings-wide" data-native="diagnosticsReport">📋 弹全量排障日志</button>
+          <button class="btn s settings-wide" data-native="diagnosticsExport">📤 导出排障日志与全量数据</button>
+        </div>`:''}
+    <details id="eventsLog"><summary>🧾 事件日志（event_log · ${S.event_log.length}）</summary><pre id="lg"></pre></details>
+      </details>`
+  });
   $('#qi').value = existing;
   $('#quoteForm').onsubmit = event => {
     event.preventDefault();
@@ -3190,7 +3326,7 @@ function open(){
         if(at)INITIAL.push({id:t.id,start:Math.floor(start),src:'initial'});
       }
     }else if(visible&&(t.kind==='fixed'||!t.done)){
-      const b={s:Math.max(CFG.START,Math.floor(start)),e:Math.min(CFG.END,Math.ceil(finish)),
+      const b={id:t.id,s:Math.max(CFG.START,Math.floor(start)),e:Math.min(CFG.END,Math.ceil(finish)),
         title:escapeHtml(t.title),loc:escapeHtml(t.location||''),label:t.kind==='fixed'?'硬核课':t.quota_goal_id?'计次预约':end<=now()?'待结账':'已锁定'};
       if(b.e>b.s)(t.kind==='fixed'&&(t.water_friendly||t.focus_level==='water')?WATER:HARD).push(b);
     }
@@ -3201,7 +3337,8 @@ function open(){
     }
   }
   TD=Object.fromEntries(TODOS.map(t=>[t.id,t]));
-  CTX={START:CFG.START,END:CFG.END,hard:HARD,water:WATER,meals:MEALS,get earliest(){return earliestMinute();}};
+  const travel=planTravel(S);
+  CTX={quote:(a,b,depart)=>C.travelMinutes(find(a),find(b),toStamp(depart),travel),START:CFG.START,END:CFG.END,hard:HARD,water:WATER,meals:MEALS,get earliest(){return earliestMinute();}};
   placed=INITIAL.map(p=>({...p}));
   host.hidden=false;
   document.querySelector('#app').inert=true;
@@ -3437,6 +3574,8 @@ document.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
   const d = button.dataset;
+  if(d.section){switchSection(Number(button.closest('.tab').id.slice(1)),d.section);return;}
+  if(d.viewDay){viewDay(d.viewDay);return;}
   if(d.routeNode){showRoutes(d.routeNode);return;}
   if(d.searchNode){const node=S.campus_graph.nodes.find(n=>n.id===d.searchNode);if(node)poiSearchSheet(node.name);return;}
   if(d.findPoi){
@@ -3535,6 +3674,7 @@ document.addEventListener('click', async event => {
   else if(d.native==='export')API_HOOKS.onExportBackup();
   else if(['notifications','exact','pin','weather'].includes(d.native))API_HOOKS.onTogglePermission(d.native);
   else if (d.native) nativeSettings(d.native);
+  else if(d.windowSave!==undefined||d.windowOff!==undefined)intelligence('capsule_window',{time:d.windowOff!==undefined?'':$('#capsuleWindow').value},'已更新自动整理时间');
   else if(d.capsuleRss!==undefined)API_HOOKS.onCapsuleConsent(true);
   else if (d.capsule!==undefined) capsulePrompt();
   else if (d.slang!==undefined) editSlang();

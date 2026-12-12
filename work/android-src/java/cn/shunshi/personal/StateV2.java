@@ -275,16 +275,12 @@ public final class StateV2 {
         java.time.LocalTime local = Instant.ofEpochMilli(now).atZone(zone).toLocalTime();
         int minute = local.getHour() * 60 + local.getMinute();
         logs.put(new JSONObject().put("at", now).put("accepted", accepted).put("minute_of_day", minute));
-        List<Integer> times = new ArrayList<>(3);
-        for (int i = 0; i < logs.length() && times.size() < 3; i++) {
-            JSONObject entry = logs.optJSONObject(i);
-            if (entry != null && entry.optBoolean("accepted") && entry.has("minute_of_day")) times.add(entry.getInt("minute_of_day"));
-        }
-        if (times.size() == 3) {
-            Collections.sort(times);
-            java.time.LocalTime median = java.time.LocalTime.ofSecondOfDay(times.get(1) * 60L);
-            capsules.put("auto_window", median.format(CLOCK) + "–" + median.plusMinutes(30).format(CLOCK));
-        }
+    }
+    static void capsuleWindow(JSONObject capsules,String time)throws Exception{
+        if(time.isEmpty()){capsules.put("auto_window",JSONObject.NULL);return;}
+        if(!time.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))throw new IllegalArgumentException("请输入 24 小时时间，例如 21:30");
+        java.time.LocalTime start=java.time.LocalTime.parse(time,CLOCK);
+        capsules.put("auto_window",start.format(CLOCK)+"–"+start.plusMinutes(30).format(CLOCK));
     }
 
     private static JSONObject shopItem(String id, String emoji, String name, int cost) throws Exception {

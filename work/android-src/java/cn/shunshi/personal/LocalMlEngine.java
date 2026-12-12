@@ -73,7 +73,7 @@ public final class LocalMlEngine {
     public static JSONObject predict(JSONObject model, JSONObject task, int energy, long when, ZoneId zone) throws Exception {
         int planned = task.optInt("duration", 30);
         double[] x = features(model, task, energy, when, zone);
-        double trained = clip((effectiveSamples(model) - 19) / 20d, 0, 1);
+        double trained = durationWeight(model);
         double rule = .16 + (10-energy)*.045 + ("hard".equals(task.optString("prev_course_focus"))?.1:0);
         double riskTrained=clip((model.optDouble("risk_effective_samples",0)-19)/20d,0,1);
         double risk = rule * (1-riskTrained) + riskTrained / (1 + Math.exp(-dot(model.optJSONArray("risk_weights"), x)));
@@ -85,8 +85,9 @@ public final class LocalMlEngine {
             .put("min_duration",Math.max(5,mu-sigma)).put("max_duration",mu+sigma)
             .put("procrastination_risk", Math.round(clip(risk,0,1)*1000)/1000d);
     }
-    static String taskFamily(JSONObject state,String title){
+    static String canonicalTitle(JSONObject state,String title){
         String key=java.text.Normalizer.normalize(title,java.text.Normalizer.Form.NFKC).toLowerCase(java.util.Locale.ROOT);
+        key=key.replaceAll("(?<![a-z0-9])os(?![a-z0-9])","操作系统").replaceAll("(?<![a-z0-9])ai(?![a-z0-9])","人工智能");
         JSONArray slang=state.optJSONArray("slang_dict");
         java.util.TreeMap<String,String> terms=new java.util.TreeMap<>((a,b)->a.length()==b.length()?a.compareTo(b):Integer.compare(b.length(),a.length()));
         terms.put("计组","计算机组成原理");terms.put("大物","大学物理");
@@ -96,6 +97,18 @@ public final class LocalMlEngine {
         }
         for(java.util.Map.Entry<String,String> term:terms.entrySet())key=key.replace(term.getKey(),term.getValue());
         return key.replaceAll("[\\s·，。]+","").replaceFirst("^(完成|提交|做完)","").replaceAll("(继续|续做|尾巴)$","");
+    }
+    // Keep instance markers until duplicate matching has compared them. Family estimates ignore them.
+    private static final java.util.regex.Pattern INSTANCE=java.util.regex.Pattern.compile(
+        "(?:第[零〇一二两三四五六七八九十百千万0-9]+(?:单元|部分|[章节次讲周题回篇册组期])|(?:chapter|part|section|ch)[.]?[0-9]+|(?<=作业|报告|练习)[一二三四五六七八九十]+$)|[（(][上中下][）)]|(?:[上中下](?:篇|册|部|半))$|[0-9]+");
+    static String taskFamily(JSONObject state,String title){
+        return INSTANCE.matcher(canonicalTitle(state,title)).replaceAll("");
+    }
+    static String markers(String title){
+        java.util.regex.Matcher matcher=INSTANCE.matcher(title);
+        StringBuilder result=new StringBuilder();
+        while(matcher.find())result.append('/').append(matcher.group());
+        return result.toString();
     }
     private static final java.util.regex.Pattern TASK_TYPE=java.util.regex.Pattern.compile(
         "(实验报告|作业|报告|复习|预习|测验|考试|论文|练习|打卡|项目|实验|任务)$");
@@ -141,43 +154,48 @@ public final class LocalMlEngine {
         first.retainAll(second);
         return 2d*first.size()/total;
     }
-    static int familyDuration(JSONObject state,String title){
+    static boolean measured(JSONObject task){
+        if(!task.optBoolean("done")||task.optBoolean("cancelled")||task.optBoolean("external_blocked")||
+            !"flex".equals(task.optString("kind"))||task.optDouble("actual_duration_min",0)<=0)return false;
+        if(task.has("duration_evidence"))return "measured".equals(task.optString("duration_evidence"));
+        String type=task.optString("checkout_type");
+        return task.optBoolean("sample_corrected")&&!task.optBoolean("sample_earlier")||
+            type.isEmpty()||task.optLong("started_at")>0&&!task.optBoolean("settled_total")&&type.matches("early|overtime");
+    }
+    static JSONObject familyEstimate(JSONObject state,String title)throws Exception{
         String family=taskFamily(state,title);
-        JSONArray tasks=state.optJSONArray("tasks");
-        double total=0;
-        int count=0;
-        for(int i=0;tasks!=null&&i<tasks.length();i++){
-            JSONObject task=tasks.optJSONObject(i);
-            if(task==null||!task.optBoolean("done")||task.optBoolean("cancelled")||task.optBoolean("external_blocked")
-                ||!"flex".equals(task.optString("kind"))||task.optDouble("sample_confidence",1)<.6)continue;
-            String checkout=task.optString("checkout_type");
-            if(checkout.matches("continued|split_tail|emergency_paused")
-                ||"on_time_forgot".equals(checkout)&&!task.optBoolean("sample_corrected")&&!task.optBoolean("settled_total"))continue;
-            double actual=task.optDouble("actual_duration_min",0);
-            if(actual>0&&Double.isFinite(actual)&&titleSimilarity(family,taskFamily(state,task.optString("family_title",task.optString("title"))))>.69){
-                total+=actual;count++;
+        double sum=0;int count=0;
+        JSONObject archived=state.getJSONObject("ml_state").optJSONObject("archived_families");
+        if(archived!=null)for(java.util.Iterator<String> it=archived.keys();it.hasNext();){
+            String key=it.next();
+            if(titleSimilarity(family,key)>.69){
+                JSONObject a=archived.getJSONObject(key);sum+=a.getDouble("sum");count+=a.getInt("n");
             }
         }
-        if(count>0)return (int)Math.round(clip(total/count,5,720));
-        JSONObject model=state.optJSONObject("ml_state"),times=model==null?null:model.optJSONObject("family_minutes");
-        if(times==null)return 0;
-        double best=.69;
-        int estimate=0;
-        for(java.util.Iterator<String> keys=times.keys();keys.hasNext();){
-            String key=keys.next();
-            double score=titleSimilarity(family,key);
-            if(score>best&&times.optInt(key)>0){best=score;estimate=times.optInt(key);}
+        for(JSONObject t:TaskIntelligence.tasks(state)){
+            if(measured(t)&&titleSimilarity(family,taskFamily(state,t.optString("family_title",t.optString("title"))))>.69){
+                sum+=t.getDouble("actual_duration_min");count++;
+            }
         }
-        return Math.min(720,estimate);
+        return new JSONObject().put("minutes",count==0?90:(int)Math.round(clip(sum/count,5,720))).put("count",count)
+            .put("source",count==0?"默认 90 分钟":"参考 "+count+" 次同类实测");
     }
-    static void recordFamily(JSONObject state,JSONObject task,double actual)throws Exception{
-        JSONObject model=state.getJSONObject("ml_state"),times=model.optJSONObject("family_minutes");
-        if(times==null){times=new JSONObject();model.put("family_minutes",times);}
+    static int familyDuration(JSONObject state,String title)throws Exception{
+        JSONObject e=familyEstimate(state,title);return e.getInt("count")==0?0:e.getInt("minutes");
+    }
+    static void archiveMeasurement(JSONObject state,JSONObject task)throws Exception{
+        if(!measured(task))return;
+        JSONObject model=state.getJSONObject("ml_state"),families=model.optJSONObject("archived_families");
+        if(families==null){families=new JSONObject();model.put("archived_families",families);}
         String key=taskFamily(state,task.optString("family_title",task.optString("title")));
-        if(key.isEmpty())return;
-        if(times.length()>=160&&!times.has(key))times.remove(times.keys().next());
-        times.put(key,(int)Math.round(clip(times.has(key)?.65*times.optDouble(key)+.35*actual:actual,5,720)));
+        JSONObject row=families.optJSONObject(key);
+        if(row==null){
+            if(families.length()>=160)families.remove(families.keys().next());
+            row=new JSONObject();families.put(key,row);
+        }
+        row.put("sum",row.optDouble("sum",0)+task.getDouble("actual_duration_min")).put("n",row.optInt("n")+1);
     }
+    private static double durationWeight(JSONObject model){return clip((effectiveSamples(model)-19)/20d,0,1);}
     private static double effectiveSamples(JSONObject model){return model.optDouble("effective_samples",model.optInt("sample_count"));}
     static JSONObject predictTask(JSONObject state,JSONObject task,long when,ZoneId zone)throws Exception{
         String previous=TaskIntelligence.previousFocus(TaskIntelligence.previousCourse(state,when));
@@ -198,6 +216,7 @@ public final class LocalMlEngine {
             String id=task.getString("id");
             if(task.optBoolean("cancelled")||task.optBoolean("done")||!"flex".equals(task.optString("kind"))||candidates!=null&&!candidates.contains(id))continue;
             estimates.put(id,predictWithCourse(model,task,energy,now,zone,previous)
+                .put("learned_percent",Math.round(100*durationWeight(model)))
                 .put("avoid_contention",ResourceContention.heat(state,task,zone)));
         }
         return estimates;
@@ -310,6 +329,10 @@ public final class LocalMlEngine {
     }
     public static boolean learn(JSONObject model, JSONObject task, ZoneId zone) throws Exception {
         if(task.optBoolean("external_blocked"))return false;
+        if("estimated".equals(task.optString("duration_evidence"))){
+            if("long".equals(task.optString("duration_feedback")))model.put("split_bias",ewma(model.optDouble("split_bias",0),-1));
+            return false;
+        }
         String type = task.optString("checkout_type");
         long start = task.optLong("started_at"), finish = task.optLong("completedAt"), plannedStart=task.optLong("start");
         double actual = task.optDouble("actual_duration_min",0), planned = task.optInt("duration");

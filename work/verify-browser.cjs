@@ -110,7 +110,7 @@ async function load(){
   await run(`document.querySelector('[data-view="settings"]').click();document.getElementById('prefStart').value='20:00';document.getElementById('prefEnd').value='09:00';document.getElementById('prefsForm').requestSubmit();true`);
   assert.equal(JSON.parse(await run(`localStorage.getItem('shunshi-prototype-v1')`)).prefs.start,'09:00');
   console.log('PASS invalid available-time ranges are rejected');
-  const downloads=path.join(__dirname,'downloads');fs.mkdirSync(downloads,{recursive:true});
+  const downloads=path.join(profile,'downloads');fs.mkdirSync(downloads,{recursive:true});
   await command('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
   await run(`document.getElementById('exportCalendar').click();document.getElementById('exportJson').click();true`);
   for(let i=0;i<30;i++){await delay(100);if(fs.existsSync(path.join(downloads,'顺时-日程.ics'))&&fs.existsSync(path.join(downloads,'顺时-备份.json')))break;}

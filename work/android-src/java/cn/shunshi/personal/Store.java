@@ -330,6 +330,7 @@ public final class Store {
                 case "confirmation_decide":
                     LocationRules.decide(state,id,input.getBoolean("accepted"),input.optString("target"));
                     break;
+                case "capsule_window": StateV2.capsuleWindow(state.getJSONObject("capsules"),input.getString("time"));break;
                 case "rss_sources":
                     state.getJSONObject("capsules").put("rss_sources",RssFeeds.sources(input.getJSONArray("sources")));
                     break;
@@ -361,7 +362,7 @@ public final class Store {
                 case "duration_early":
                     if(task==null)throw new IllegalArgumentException("未找到任务");
                     if("start".equals(action)) TaskIntelligence.start(state,task,now,zone);
-                    else if("checkout".equals(action)) TaskIntelligence.checkout(state,task,input.getString("choice"),reason,now,zone);
+                    else if("checkout".equals(action)) TaskIntelligence.checkout(state,task,input.getString("choice"),reason,now,zone,input.optInt("minutes",0));
                     else if("commute".equals(action)) CampusRules.calibrate(state,task,input.getInt("minutes"),now,zone);
                     else if("duration_early".equals(action)) TaskIntelligence.reportEarly(state,task,now,zone);
                     else if("duration_correct".equals(action)) TaskIntelligence.correctDuration(state,task,input.getInt("minutes"),zone);
@@ -499,12 +500,10 @@ public final class Store {
             } catch (Exception unavailable) {
                 // Display the scheduled task even if its optional deadline assessment is unavailable.
             }
-            JSONArray rows=state.getJSONArray("tasks");
-            if(CampusRules.badWeather(state,now)) for(int i=0;i<result.size();i++){
-                TaskRules.Task task=result.get(i);
-                if(task.done||task.locked()||task.start<=now) continue;
-                int minutes=CampusRules.commute(state,rows.getJSONObject(i),task.start,zone,true);
-                task.commuteMinutes=Math.max(task.commuteMinutes,minutes);
+            try {
+                CampusRules.reminderTravel(state,result,now,zone);
+            } catch(Exception unavailable) {
+                // Keep explicit reminders even when optional map data is malformed.
             }
             return result;
         } catch (Exception invalid) { return Collections.emptyList(); }

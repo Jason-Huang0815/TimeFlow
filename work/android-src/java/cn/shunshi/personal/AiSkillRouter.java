@@ -245,6 +245,26 @@ final class AiSkillRouter {
         "^(?:请(?:帮我)?\\s*)?(?:(取消|停掉)\\s*)?(今天|今日|明天|明日|后天|\\d{1,2}月\\d{1,2}[日号]|\\d{4}-\\d{2}-\\d{2})(?:的|\\s)*(.+?)(?:这[节次])?(不用上(?:了)?|不上了|停课(?:了)?|取消(?:了)?)?$");
     private static final Pattern SINGLE_SCOPE=Pattern.compile("^(?:只|就|确认)?(?:取消|停掉|停课)?(?:这|那)(?:一)?[次节](?:就好|即可)?[。！!\\s]*$");
 
+    // Only complete, unambiguous commands may bypass the provider. Still require confirmation.
+    static JSONObject localSuggestion(String raw)throws Exception{
+        String text=raw.trim().replaceFirst("[。！!]+$","");
+        java.util.regex.Matcher energy=java.util.regex.Pattern.compile("(?:把)?精力(?:调到|改为|设为)? *([1-9]|10)分?").matcher(text);
+        java.util.regex.Matcher mode=java.util.regex.Pattern.compile("(?:切换到|切换|开启|进入)(常规|考试周|纯休养)(?:模式)?").matcher(text);
+        java.util.regex.Matcher alarm=java.util.regex.Pattern.compile("(?:设|设置|定)(?:一个)? *([01]?[0-9]|2[0-3])[:：]([0-5][0-9]) *的?闹钟").matcher(text);
+        JSONObject p=new JSONObject();
+        String type,summary;
+        if(energy.matches()){
+            type="set_energy";p.put("value",Integer.parseInt(energy.group(1)));summary="精力调到 "+energy.group(1)+" 分";
+        }else if(mode.matches()){
+            type="set_mode";String name=mode.group(1);
+            p.put("mode","常规".equals(name)?"normal":"考试周".equals(name)?"exam":"rest");summary="切换到"+name+"模式";
+        }else if(alarm.matches()){
+            type="set_alarm";p.put("hour",Integer.parseInt(alarm.group(1))).put("minute",Integer.parseInt(alarm.group(2))).put("label","顺时提醒");
+            summary="打开系统闹钟设置 "+alarm.group(1)+":"+alarm.group(2);
+        }else return memorySuggestion(raw);
+        return new JSONObject().put("reply","已在本机识别，确认后再执行。").put("actions",new JSONArray().put(
+            new JSONObject().put("type",type).put("summary",summary).put("params",p)));
+    }
     static JSONObject memorySuggestion(String raw)throws Exception{
         String text=raw.trim().replaceFirst("[。！!]+$","");
         if(text.contains("？")||text.contains("?")||text.length()>80)return null;

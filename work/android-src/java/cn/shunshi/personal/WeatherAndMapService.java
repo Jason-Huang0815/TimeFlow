@@ -322,20 +322,16 @@ public final class WeatherAndMapService extends JobService {
         return attempted;
     }
     private static void seedRoutes(Flight flight,String key,long now)throws Exception{
-        JSONObject graph=new JSONObject(Store.load(flight.context)).getJSONObject("campus_graph");
-        JSONArray edges=graph.getJSONArray("edges");
+        JSONObject state=new JSONObject(Store.load(flight.context)),graph=state.getJSONObject("campus_graph");
+        java.util.List<JSONObject> booked=TaskIntelligence.tasks(state);
+        booked.removeIf(t->t.optBoolean("cancelled")||t.optLong("start")<=0||TaskIntelligence.end(t)<now-180*60000L);
+        booked.sort(java.util.Comparator.comparingLong(t->t.optLong("start")));
         int attempted=0;
-        for(int i=0;i<edges.length()&&attempted<4&&!flight.stopped;i++){
-            JSONObject edge=edges.getJSONObject(i);
-            String a=edge.getString("from"),b=edge.getString("to");
-            if(fetchPair(flight,graph,a,b,key,false)){
-                attempted++;
-                graph=new JSONObject(Store.load(flight.context)).getJSONObject("campus_graph");
-            }
-            if(attempted<4&&fetchPair(flight,graph,b,a,key,false)){
-                attempted++;
-                graph=new JSONObject(Store.load(flight.context)).getJSONObject("campus_graph");
-            }
+        for(int i=1;i<booked.size()&&attempted<4&&!flight.stopped;i++){
+            JSONObject prior=booked.get(i-1),next=booked.get(i);
+            long gap=next.optLong("start")-TaskIntelligence.end(prior);
+            String a=prior.optString("campus_node_id"),b=next.optString("campus_node_id");
+            if(gap>=0&&gap<=180*60000L&&!a.isEmpty()&&!b.isEmpty()&&!a.equals(b)&&fetchPair(flight,graph,a,b,key,false))attempted++;
         }
     }
     private static JSONObject get(Flight flight,String url)throws Exception {

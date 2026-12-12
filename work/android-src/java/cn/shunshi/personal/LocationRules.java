@@ -317,13 +317,34 @@ final class LocationRules {
                 edge.optInt("samples")==other.optInt("samples")&&edge.optBoolean("route_seeded")&&!other.optBoolean("route_seeded"))
                 links.put(key,edge.put("from",from).put("to",to));
         }
-        for(Map.Entry<String,String> entry:remap.entrySet()){
-            if(!entry.getKey().equals(entry.getValue())){
-                CampusRules.invalidateRoutes(graph,entry.getKey());
-                CampusRules.invalidateRoutes(graph,entry.getValue());
+        remapRoutes(graph,remap);
+        graph.put("nodes",new JSONArray(kept.values())).put("edges",new JSONArray(links.values()));
+    }
+    // Alias edits change the name-derived key, not the physical trip.
+    // Coordinate changes still invalidate both directions in decide().
+    private static void remapRoutes(JSONObject graph,Map<String,String> ids)throws Exception{
+        JSONArray routes=graph.optJSONArray("routes");
+        if(routes==null)return;
+        Map<String,JSONObject> unique=new LinkedHashMap<>();
+        for(int i=0;i<routes.length();i++){
+            JSONObject row=routes.getJSONObject(i);
+            String a=ids.get(row.optString("from")),b=ids.get(row.optString("to"));
+            if(a==null||b==null||a.equals(b))continue;
+            String pair=a+":"+b;
+            JSONObject prior=unique.get(pair);
+            if(prior==null){
+                unique.put(pair,row.put("from",a).put("to",b));
+                continue;
+            }
+            for(String mode:new String[]{"walk","ebike"}){
+                if(row.optInt(mode+"_min")<=0)continue;
+                if(prior.optInt(mode+"_min")>0&&("amap".equals(prior.optString(mode+"_source"))||
+                    !"amap".equals(row.optString(mode+"_source"))))continue;
+                for(String field:new String[]{"_min","_m","_vehicle","_source"})
+                    prior.put(mode+field,row.opt(mode+field));
             }
         }
-        graph.put("nodes",new JSONArray(kept.values())).put("edges",new JSONArray(links.values()));
+        graph.put("routes",new JSONArray(unique.values()));
     }
     static void decide(JSONObject state,String id,boolean accept,String proposed)throws Exception{
         JSONObject card=TaskIntelligence.find(state.getJSONArray("pending_confirmations"),"id",id);
